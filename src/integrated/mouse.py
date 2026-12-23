@@ -59,9 +59,10 @@ class Mouse:
 
         #! Hardware!!
         # Distance Sensor
-        front_i2c = busio.I2C(scl=board.GP5,  sda=board.GP4)    # I2C0 hardware
-        left_i2c  = bitbangio.I2C(scl=board.GP3,  sda=board.GP2)   # software
-        right_i2c = bitbangio.I2C(scl=board.GP17, sda=board.GP16)  # software
+        # Pins match the ordered v2 board (J1 Dist_Front, J3 Dist_Left, J2 Dist_Right)
+        front_i2c = busio.I2C(scl=board.GP21, sda=board.GP20)      # I2C0 hardware
+        left_i2c  = bitbangio.I2C(scl=board.GP17, sda=board.GP16)  # software
+        right_i2c = bitbangio.I2C(scl=board.GP3,  sda=board.GP2)   # software
 
         self.front_distance = distance_sensor.DistanceSensor(front_i2c, address=0x29)
         self.left_distance  = distance_sensor.DistanceSensor(left_i2c, address=0x29)
@@ -77,8 +78,12 @@ class Mouse:
         self.left_encoder = encoder.Encoder(board.GP0, board.GP1)
 
         # IMU 
-        imu_i2c   = busio.I2C(scl=board.GP27, sda=board.GP26)   # I2C1 hardware
-        self.imu = imu.IMU(imu_i2c)  # I2C1 hardware
+        # The original BNO055 breakout has SDA/SCL in the opposite order to the v2
+        # board's IMU header, so SCL lands on GP26 and SDA on GP27. The I2C hardware
+        # can't swap those pins, so use software I2C. The BNO055 stretches the clock,
+        # so it needs a longer timeout than the 255 us default.
+        imu_i2c   = bitbangio.I2C(scl=board.GP26, sda=board.GP27, timeout=10000)
+        self.imu = imu.IMU(imu_i2c)
         self.heading = self.imu.getEuler()[0]  # Get the initial heading from the IMU
 
 
