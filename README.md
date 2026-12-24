@@ -44,8 +44,7 @@ This README briefly describes what each folder does, how to run the simulator, k
 	 - Other modules:
 		 - `maze.py` — the mouse's map and flood fill, stored as plain numbers so it fits in the Pico's memory.
 		 - `mouse.py` — decides where to go. It only talks to the hardware through four `Assembly` methods, listed at the top of the file.
-		 - `hand_carried.py` — runs the real sensors and solver while you move the mouse by hand. The motors stay off.
-		 - `code.py` — starts the run. `HAND_CARRIED` picks between carrying and driving; the start and finish cells are also set here.
+		 - `code.py` — starts the run. The start and finish cells are set here. It drives 5 seconds after it starts, including when it is copied to the Pico.
 	 - Copy it to the Pico: `./transfer.sh /d integrated`. It uses the libraries in `src/pico/lib`, so the Pico needs one plain `./transfer.sh /d` first.
 	 - Test the solver on a computer: `python tests/test_pico_solver.py` (needs `colorama`).
 

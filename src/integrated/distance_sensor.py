@@ -15,8 +15,6 @@ class DistanceSensor:
         self.sensor.distance_mode = 1
         self.sensor.timing_budget = 50
         self.sensor.start_ranging()
-        self.last_distance = None  # what see_wall() last measured, for printing
-        self.last_status = None
 
     def get_distance(self):
         if self.sensor.data_ready:
@@ -28,8 +26,6 @@ class DistanceSensor:
 
     def see_wall(self, limit_cm, timeout=0.5):
         """True if something is closer than limit_cm, False if not, None if it can't tell."""
-        self.last_distance = None
-        self.last_status = None
         # The waiting measurement may be from before the mouse moved, and the next one
         # may have started while it was moving, so throw both away
         skip = 2
@@ -43,8 +39,6 @@ class DistanceSensor:
             if skip > 0:
                 skip -= 1
                 continue
-            self.last_distance = round(distance, 1)
-            self.last_status = status
             if status in GOOD_STATUS:
                 return distance < limit_cm
             if status in NOTHING_THERE_STATUS:
