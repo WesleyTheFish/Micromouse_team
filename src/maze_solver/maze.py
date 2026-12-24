@@ -273,35 +273,28 @@ class Maze:
             self.cells[(13,15)].top.update_wall(True)
             self.cells[(14,15)].top.update_wall(True)
 
-    def update_weights(self, root:Cell, current:Cell):
-        """updates all weights of the maze"""
+    def update_weights(self):
+        """updates all weights of the maze, spreading outward from the finish"""
+        self.wipe_weights()
+        queue = list(self.finish)  # cells to visit, starting at the finish
+        i = 0
+        while i < len(queue):
+            x, y = queue[i]
+            i += 1
+            cell = self.cells[(x, y)]
+            neighbors = (
+                (cell.left, (x - 1, y)),
+                (cell.right, (x + 1, y)),
+                (cell.top, (x, y - 1)),
+                (cell.bottom, (x, y + 1)),
+            )
+            for wall, address in neighbors:
+                if wall.is_blocked:
+                    continue
+                if self.cells[address].weight > cell.weight + 1:
+                    self.cells[address].update_weight(cell.weight + 1)
+                    queue.append(address)
 
-        if current:
-            # set weight of cur cell to one higher than the cell it came from
-            current.update_weight(root.weight+1)
-
-        # if current is None, then the function is being called for the first time
-        current = current or root
-        x,y = current.address
-
-        if not current.left.is_blocked:
-            dest:Cell = self.cells[(x-1,y)]
-            if current.weight+1 < dest.weight:
-                self.update_weights(current, dest)
-        if not current.right.is_blocked:
-            dest:Cell = self.cells[(x+1,y)]
-            if current.weight+1 < dest.weight:
-                self.update_weights(current, dest)
-        if not current.top.is_blocked:
-            dest:Cell = self.cells[(x,y-1)]
-            if current.weight+1 < dest.weight:
-                self.update_weights(current, dest)
-        if not current.bottom.is_blocked:
-            dest:Cell = self.cells[(x,y+1)]
-            if current.weight+1 < dest.weight:
-                self.update_weights(current, dest)
-        return None
-    
     def wipe_weights(self):
         """resets all weights of the maze"""
         for i in self.cells:

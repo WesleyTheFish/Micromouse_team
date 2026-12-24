@@ -31,11 +31,7 @@ class Mouse:
                 self.update_walls()
 
                 # update weights of all cells
-                self.maze.wipe_weights()
-                
-                # updates weights of cells(method starts at each finishing square)
-                for cord in destination:
-                    self.maze.update_weights(self.maze.cells[cord],None)
+                self.maze.update_weights()
 
                 self.maze.print_maze(self.position)
 

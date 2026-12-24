@@ -1,15 +1,18 @@
-import digitalio # type: ignore
-import pwmio # type: ignore
+import digitalio  # type: ignore
+import pwmio  # type: ignore
 
 
 class Motor:
-    def __init__(self,side, port_a, port_b, enable_pin):
+    def __init__(self, side, port_a, port_b, enable_pin):
+
+        # determines direction of motor by setting the values of the two pins
         self.motor_a = digitalio.DigitalInOut(port_a)
         self.motor_a.direction = digitalio.Direction.OUTPUT
 
         self.motor_b = digitalio.DigitalInOut(port_b)
         self.motor_b.direction = digitalio.Direction.OUTPUT
 
+        # Sets Speed of motor using PWM on the enable pin
         self.enable_pin = pwmio.PWMOut(enable_pin)
 
         # Initialize duty cycle to 0
@@ -17,10 +20,10 @@ class Motor:
 
         self.side = side
 
-        self.CLOCKWISE = (True, False)  # FORWARD
-        self.COUNTERCLOCKWISE = (False, True)  # BACKWARD
+        self.CLOCKWISE = (False, True)
+        self.COUNTERCLOCKWISE = (True, False)
 
-    def move_forward(self, speed=65000 ):
+    def move_forward(self, speed=65000):
         if self.side == "right":
             dir = self.CLOCKWISE
         else:
@@ -39,4 +42,3 @@ class Motor:
 
     def stop(self):
         self.enable_pin.duty_cycle = 0
-

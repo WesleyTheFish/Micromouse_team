@@ -5,10 +5,7 @@ import busio # type: ignore
 
 class IMU:    
     def __init__(self, i2c):
-        try:
-            self.sensor = adafruit_bno055.BNO055_I2C(i2c)
-        except (RuntimeError, ValueError) as error:
-            print("IMU Error")
+        self.sensor = adafruit_bno055.BNO055_I2C(i2c)
         print("IMU successfully running")
 
     def getTemperature(self):
@@ -25,6 +22,10 @@ class IMU:
     
     def getEuler(self):
         return self.sensor.euler
+
+    def getHeading(self):
+        """Direction the mouse is facing, 0 to 360 degrees, increasing clockwise."""
+        return self.sensor.euler[0]
     
     def getQuaternion(self):
         return self.sensor.quaternion
