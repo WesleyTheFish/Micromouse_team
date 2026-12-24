@@ -18,7 +18,7 @@ from maze import Maze as PracticeMaze  # noqa: E402
 
 for name in ("maze", "mouse", "cell", "wall"):
     sys.modules.pop(name, None)
-sys.path[0] = os.path.join(SRC, "pico")
+sys.path[0] = os.path.join(SRC, "integrated")
 import mouse  # noqa: E402
 from maze import DIRECTIONS, STEP  # noqa: E402
 

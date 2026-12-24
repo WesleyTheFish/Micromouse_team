@@ -1,5 +1,4 @@
 import math
-import time
 
 import bitbangio
 import board  # type: ignore
@@ -19,7 +18,6 @@ MM_PER_COUNT = (math.pi * WHEEL_DIAMETER_MM) / COUNTS_PER_WHEEL_REV
 
 # --- Walls ---
 WALL_TARGET_CM = 5.2  # right sensor reading (corrected) with the mouse centered
-WALL_SEEN_CM = 12  # closer than this counts as a wall of the cell the mouse is in
 
 
 class Assembly:
@@ -69,38 +67,3 @@ class Assembly:
     def stop_motors(self):
         self.motor_right.stop()
         self.motor_left.stop()
-
-    # --- What the maze solver (mouse.py) uses ---
-
-    def get_walls(self):
-        """Looks left, ahead and right. Each is True (wall), False (open) or None (can't tell)."""
-        return (
-            self.left_distance.see_wall(WALL_SEEN_CM),
-            self.front_distance.see_wall(WALL_SEEN_CM),
-            self.right_distance.see_wall(WALL_SEEN_CM),
-        )
-
-    def wait_for_heading(self, timeout=10):
-        """Current heading, once two readings half a second apart agree.
-        The IMU can read 0 or drift for a moment after it starts."""
-        start = time.monotonic()
-        last = self.imu.getHeading()
-        while time.monotonic() - start < timeout:
-            time.sleep(0.5)
-            heading = self.imu.getHeading()
-            if heading is not None and last is not None:
-                if abs((heading - last + 180) % 360 - 180) < 1:
-                    return heading
-            last = heading
-        raise RuntimeError("The IMU heading isn't steady")
-
-    def turn_to_heading(self, heading):
-        """TODO: turn on the spot until the IMU reads `heading` (0 to 360, clockwise).
-        Return True if it got there, or stop the motors and return False if it didn't."""
-        raise NotImplementedError("turn_to_heading isn't written yet")
-
-    def move_forward_distance(self, distance_mm):
-        """TODO: drive straight for distance_mm, using the left encoder.
-        Also stop if the encoder isn't counting, or if the front sensor sees a wall too close.
-        Return True if it got there, or stop the motors and return False if it didn't."""
-        raise NotImplementedError("move_forward_distance isn't written yet")
