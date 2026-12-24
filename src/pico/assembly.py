@@ -31,8 +31,8 @@ SPIN_TOLERANCE = 5     # counts
 
 
 # --- Drive geometry (FILL THESE IN) ---
-WHEEL_DIAMETER_MM = 32.0     # measure yours
-COUNTS_PER_WHEEL_REV = 1400  # from your spin_counts measurement
+WHEEL_DIAMETER_MM = 31.0     # rolling diameter, from three 17 inch rolls
+COUNTS_PER_WHEEL_REV = 905   # left encoder, measured by hand-turning the wheel
 MM_PER_COUNT = (math.pi * WHEEL_DIAMETER_MM) / COUNTS_PER_WHEEL_REV
 
 # --- Distance loop ---
@@ -40,6 +40,9 @@ DRIVE_KP = 100          # duty cycle per mm remaining
 DRIVE_MAX = 10000
 DRIVE_MIN = 6500        # lowest duty that keeps both wheels moving
 DRIVE_TOLERANCE_MM = 2
+DRIVE_BACKWARD_COUNTS = -20  # stop if the encoder counts backward past this
+DRIVE_STALL_TIME = 0.7       # seconds allowed before the encoder must be counting
+DRIVE_STALL_COUNTS = 5       # fewer counts than this after DRIVE_STALL_TIME = not counting
 
 # --- Heading loop (output = left/right power difference) ---
 HEAD_KP = 200           # duty per degree of error
@@ -47,7 +50,7 @@ HEAD_KD = 10
 STEER_MAX = 4000
 
 # --- Wall loop (output = heading offset in degrees) ---
-WALL_TARGET_CM = 5.9
+WALL_TARGET_CM = 5.2     # right sensor reading (corrected) with the mouse centered
 WALL_KP = 3.0           # degrees per cm of error
 WALL_MAX_OFFSET = 10    # degrees
 WALL_MAX_VALID_CM = 15  # beyond this, assume no wall (opening) and ignore it
@@ -59,9 +62,8 @@ class Assembly:
         self.motor_left = motor.Motor("left", board.GP22, board.GP11, board.GP8)
 
         # Encoders
-        # 910 counts per rev
         self.right_encoder = encoder.Encoder(board.GP15, board.GP14)
-        self.left_encoder = encoder.Encoder(board.GP0, board.GP1)
+        self.left_encoder = encoder.Encoder(board.GP0, board.GP1, invert=True)  # counts down going forward
 
         # IMU 
         # The original BNO055 breakout has SDA/SCL in the opposite order to the v2
@@ -77,9 +79,9 @@ class Assembly:
         left_i2c  = bitbangio.I2C(scl=board.GP17, sda=board.GP16)  # software
         right_i2c = bitbangio.I2C(scl=board.GP3,  sda=board.GP2)   # software
 
-        self.front_distance = distance_sensor.DistanceSensor(front_i2c, address=0x29)
-        self.left_distance  = distance_sensor.DistanceSensor(left_i2c, address=0x29)
-        self.right_distance = distance_sensor.DistanceSensor(right_i2c, address=0x29)
+        self.front_distance = distance_sensor.DistanceSensor(front_i2c, address=0x29, offset_cm=1.6)
+        self.left_distance  = distance_sensor.DistanceSensor(left_i2c, address=0x29, offset_cm=1.6)
+        self.right_distance = distance_sensor.DistanceSensor(right_i2c, address=0x29, offset_cm=2.1)
 
         self.heading = self.imu.getEuler()[0]  # Get the initial heading from the IMU
 
@@ -260,7 +262,7 @@ class Assembly:
         def clamp(x, lo, hi):
             return max(lo, min(hi, x))
 
-        enc = self.right_encoder
+        enc = self.left_encoder   # the right encoder only has one working signal
         enc.reset()
         target_heading = self.heading
         target_counts = distance_mm / MM_PER_COUNT
@@ -283,6 +285,13 @@ class Assembly:
 
             # Distance loop
             pos = enc.position
+            # Safety stop: without a good count this loop would keep driving until the timeout
+            if pos < DRIVE_BACKWARD_COUNTS:
+                print(f"Encoder is counting backward ({pos} counts), stopping")
+                break
+            if now - start > DRIVE_STALL_TIME and abs(pos) < DRIVE_STALL_COUNTS:
+                print(f"Encoder isn't counting ({pos} counts), stopping")
+                break
             remaining_mm = (target_counts - pos) * MM_PER_COUNT
             if remaining_mm <= DRIVE_TOLERANCE_MM:
                 break

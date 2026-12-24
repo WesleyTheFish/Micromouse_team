@@ -17,8 +17,8 @@ class Motor:
 
         self.side = side
 
-        self.CLOCKWISE = (True, False)  # FORWARD
-        self.COUNTERCLOCKWISE = (False, True)  # BACKWARD
+        self.CLOCKWISE = (False, True)
+        self.COUNTERCLOCKWISE = (True, False)
 
     def move_forward(self, speed=65000 ):
         if self.side == "right":
