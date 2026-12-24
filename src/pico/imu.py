@@ -5,10 +5,7 @@ import busio # type: ignore
 
 class IMU:    
     def __init__(self, i2c):
-        try:
-            self.sensor = adafruit_bno055.BNO055_I2C(i2c)
-        except (RuntimeError, ValueError) as error:
-            print("IMU Error")
+        self.sensor = adafruit_bno055.BNO055_I2C(i2c)
         print("IMU successfully running")
 
     def getTemperature(self):
