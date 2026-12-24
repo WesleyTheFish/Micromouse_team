@@ -33,8 +33,13 @@ This README briefly describes what each folder does, how to run the simulator, k
 		 - `motor.py` — simple motor wrapper using `digitalio` for direction and `pwmio.PWMOut` for speed control.
 		 - `encoder.py` — intended quadrature encoder reader.
 		 - `imu.py` — wrapper around an Adafruit BNO055 driver.
-		 - `distance_sensor.py`, `oled.py` — Not implemented yet.
-		 - `code.py` — a short demo script that instantiates `Assembly` and runs a brief forward/back motion.
+		 - `distance_sensor.py` — reads a ToF sensor in cm, and decides whether there is a wall in front of it.
+		 - `maze.py` — the mouse's map and flood fill, stored as plain numbers so it fits in the Pico's memory.
+		 - `mouse.py` — decides where to go. It only talks to the hardware through four `Assembly` methods, listed at the top of the file.
+		 - `hand_carried.py` — runs the real sensors and solver while you move the mouse by hand. The motors stay off.
+		 - `code.py` — starts the run. `HAND_CARRIED` picks between carrying and driving; the start and finish cells are also set here.
+		 - `oled.py` — OLED display (not used by the run yet).
+	 - Test the solver on a computer: `python tests/test_pico_solver.py` (needs `colorama`).
 	 - Notes: This code targets CircuitPython on a Pico and depends on Adafruit libraries (e.g., `adafruit_bno055`, `adafruit_vl53l1x`, `adafruit_displayio_ssd1306`). It is prototype-level and requires small fixes to run on hardware.
 
 System Setup
