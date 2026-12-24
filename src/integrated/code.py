@@ -1,10 +1,7 @@
 import time
 
 import mouse
-
-# True:  you carry the mouse and it tells you where to go. The motors stay off.
-# False: the mouse drives itself. Needs turn_to_heading and move_forward_distance.
-HAND_CARRIED = True
+from assembly import Assembly
 
 START = (0, 15)  # bottom left corner
 START_DIRECTION = 0  # facing up, away from the bottom wall
@@ -13,17 +10,9 @@ MAZE_SIZE = 16
 
 
 def main():
-    if HAND_CARRIED:
-        from hand_carried import HandCarried
-
-        robot = HandCarried()
-        input("Put the mouse in the start cell, facing up, then press Enter: ")
-    else:
-        from assembly import Assembly
-
-        robot = Assembly()
-        print("Driving in 5 seconds, hands off!")
-        time.sleep(5)
+    robot = Assembly()
+    print("Driving in 5 seconds, hands off!")
+    time.sleep(5)
 
     try:
         solver = mouse.Mouse(robot, START, START_DIRECTION, FINISH, MAZE_SIZE)
