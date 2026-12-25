@@ -3,7 +3,7 @@
 # If on Windows, run from Git Bash
 # Usage: <path_to_this_file> <path_to_pico_root> [folder in src, default is pico]
 # Example: ./transfer.sh /e              (copies src/pico)
-# Example: ./transfer.sh /e integrated   (copies src/integrated)
+# Example: ./transfer.sh /e integrated (copies src/integrated)
 
 PROJECT_DIR="./src/${2:-pico}"
 

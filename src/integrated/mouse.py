@@ -27,7 +27,7 @@ class Mouse:
         self.restarts = 0
 
         # The IMU's 0 is not the maze's "up", so work out what the IMU reads for "up"
-        self.up_heading = (robot.wait_for_heading() - direction) % 360
+        self.up_heading = (robot.imu.get_accurate_heading() - direction) % 360
 
     def solve_maze(self):
         """explores to the finish and back. Returns the shorter path, or None if it got stuck"""
@@ -113,7 +113,9 @@ class Mouse:
         left, front, right = self.robot.get_walls()
         for turn, blocked in ((270, left), (0, front), (90, right)):
             if blocked is not None:  # None = no reading, so keep what we already know
-                self.maze.set_wall(self.position, (self.direction + turn) % 360, blocked)
+                self.maze.set_wall(
+                    self.position, (self.direction + turn) % 360, blocked
+                )
 
     def find_next_move(self):
         """direction of the open neighbor closest to the finish, or None if there is no route.
@@ -125,7 +127,9 @@ class Mouse:
                 continue
             weight = self.maze.weight(self.maze.neighbor(self.position, direction))
             if weight < best_weight or (
-                weight == best_weight and best is not None and direction == self.direction
+                weight == best_weight
+                and best is not None
+                and direction == self.direction
             ):
                 best = direction
                 best_weight = weight

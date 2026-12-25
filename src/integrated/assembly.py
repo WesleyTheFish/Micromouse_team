@@ -12,12 +12,42 @@ import motor
 # --- Motor power/speed ---
 DEFAULT_POWER = 7000
 
+# --- Turn Parameters ---
+TURN_MIN = 7000  # lowest power that still turns the mouse
+TURN_MAX = 15000  # fastest it's allowed to turn
+TURN_TOLERANCE = 2  # degrees, how close is "close enough"
+TURN_MAX_SPEED_STOP = 15  # degrees per second, slow enough to count as stopped
+
+PID_KP = 200  # power per degree left to turn
+PID_KI = 800  # power added each second, per degree left to turn
+PID_KD = 15  # braking power per degree per second
+
+
+PID_BASE = 5000  # always added, a bit less than it takes to move the mouse
+PID_I_ZONE = 20  # degrees, I only builds up when it is closer than this
+PID_I_MAX = 4000  # most power I may add
+
+# --- Drive Parameters ---
+DRIVE_KP = 50  # power per mm left to go
+DRIVE_KI = 200  # power added each second, per mm left to go
+DRIVE_KD = 8  # braking power per mm per second
+DRIVE_BASE = 5000  # always added, a bit less than it takes to move the mouse
+DRIVE_MAX = 9000  # fastest it's allowed to drive
+DRIVE_I_ZONE = 20  # mm, I only builds up when it is closer than this
+DRIVE_I_MAX = 4000  # most power I may add
+DRIVE_TOLERANCE = 2  # mm, close enough to stop
+DRIVE_MAX_SPEED_STOP = 15  # mm per second, slow enough to count as stopped
+
+# --- Steering Parameters (keeps it straight while driving) ---
+STEER_KP = 400  # power per degree off course
+STEER_MAX = 4000  # most it may add to one wheel and take from the other
+
 # --- Drive geometry ---
 WHEEL_DIAMETER_MM = 31.0  # rolling diameter, from three 17 inch rolls
 COUNTS_PER_WHEEL_REV = 905  # left encoder, measured by hand-turning the wheel
 MM_PER_COUNT = (math.pi * WHEEL_DIAMETER_MM) / COUNTS_PER_WHEEL_REV
 
-# --- Walls ---
+# --- Walls Distances ---
 WALL_TARGET_CM = 5.2  # right sensor reading (corrected) with the mouse centered
 WALL_SEEN_CM = 12  # closer than this counts as a wall of the cell the mouse is in
 
@@ -62,9 +92,15 @@ class Assembly:
         # Get the initial heading from the IMU
         self.heading = self.imu.getHeading()  # Get the initial heading from the IMU
 
-    def move_forward(self, speed=DEFAULT_POWER):
-        self.motor_right.move_forward(speed + 350)
-        self.motor_left.move_forward(speed)
+    def move_forward(self, speed=DEFAULT_POWER, steer=0):
+        """Positive steer curves right, negative curves left."""
+        self.motor_right.move_forward(speed + 350 - steer)
+        self.motor_left.move_forward(speed + steer)
+
+    def move_backward(self, speed=DEFAULT_POWER, steer=0):
+        """Same steer direction as move_forward, so the wheels swap: + and - trade places."""
+        self.motor_right.move_backward(speed + 350 + steer)
+        self.motor_left.move_backward(speed - steer)
 
     def stop_motors(self):
         self.motor_right.stop()
@@ -80,27 +116,115 @@ class Assembly:
             self.right_distance.see_wall(WALL_SEEN_CM),
         )
 
-    def wait_for_heading(self, timeout=10):
-        """Current heading, once two readings half a second apart agree.
-        The IMU can read 0 or drift for a moment after it starts."""
+    def turn_to_heading_pid(self, heading, timeout=5):
+        """Turns on the spot to face `heading` using PID. Returns True if it got there."""
+        self.heading = heading  # the drive after this turn holds this heading
         start = time.monotonic()
-        last = self.imu.getHeading()
-        while time.monotonic() - start < timeout:
-            time.sleep(0.5)
-            heading = self.imu.getHeading()
-            if heading is not None and last is not None:
-                if abs((heading - last + 180) % 360 - 180) < 1:
-                    return heading
-            last = heading
-        raise RuntimeError("The IMU heading isn't steady")
+        last_time = start
+        last_error = None
+        i_power = 0  # power built up by I
+        try:
+            while time.monotonic() - start < timeout:
+                time.sleep(0.01)  # the IMU updates 100 times a second
+                error = self.heading_error(heading)
+                if error is None:
+                    continue  # missed reading, try again
 
-    def turn_to_heading(self, heading):
-        """TODO: turn on the spot until the IMU reads `heading` (0 to 360, clockwise).
-        Return True if it got there, or stop the motors and return False if it didn't."""
-        raise NotImplementedError("turn_to_heading isn't written yet")
+                # How fast the error is changing, in degrees per second
+                now = time.monotonic()
+                dt = now - last_time
+                if last_error is None:
+                    change = 0
+                else:
+                    change = ((error - last_error + 180) % 360 - 180) / dt
+                    if error * last_error < 0:
+                        i_power = 0  # it crossed the target, so start I again
+                last_error = error
+                last_time = now
 
-    def move_forward_distance(self, distance_mm):
-        """TODO: drive straight for distance_mm, using the left encoder.
-        Also stop if the encoder isn't counting, or if the front sensor sees a wall too close.
-        Return True if it got there, or stop the motors and return False if it didn't."""
-        raise NotImplementedError("move_forward_distance isn't written yet")
+                if abs(error) < TURN_TOLERANCE:
+                    self.stop_motors()  # close enough, let it slow down
+                    i_power = 0
+                    if abs(change) < TURN_MAX_SPEED_STOP:
+                        return True
+                    continue
+
+                # I: the longer it is stuck near the target, the harder it pushes
+                if abs(error) < PID_I_ZONE:
+                    i_power += error * PID_KI * dt
+                    i_power = max(-PID_I_MAX, min(PID_I_MAX, i_power))
+
+                output = error * PID_KP + i_power + change * PID_KD  # P + I + D
+                power = int(min(TURN_MAX, PID_BASE + abs(output)))
+                if output > 0:  # turn right
+                    self.motor_right.move_backward(power)
+                    self.motor_left.move_forward(power)
+                else:  # turn left
+                    self.motor_right.move_forward(power)
+                    self.motor_left.move_backward(power)
+            return False  # ran out of time
+        finally:
+            self.stop_motors()
+
+    def heading_error(self, heading):
+        """Degrees left to turn. Positive = right, negative = left."""
+        current = self.imu.getHeading()  # read the IMU
+        if current is None:  # the IMU sometimes misses a reading
+            return None
+        return (heading - current + 180) % 360 - 180
+
+    def move_forward_distance(self, distance_mm, timeout=5):
+        """Drives distance_mm using PID, holding self.heading. Returns True if it got there."""
+        self.left_encoder.reset()
+        start = time.monotonic()
+        last_time = start
+        last_error = distance_mm
+        i_power = 0  # power built up by I
+        try:
+            while time.monotonic() - start < timeout:
+                time.sleep(0.01)
+                traveled = self.left_encoder.position * MM_PER_COUNT  # mm so far
+                error = distance_mm - traveled  # mm left to go, negative = went too far
+
+                # Still at the start after 1 second: it's stuck, or the encoder isn't counting
+                if time.monotonic() - start > 1 and traveled < 5:
+                    print("Not moving, stopping")
+                    return False
+
+                # How fast the error is changing, in mm per second
+                now = time.monotonic()
+                dt = now - last_time
+                change = (error - last_error) / dt
+                if error * last_error < 0:
+                    i_power = 0  # it crossed the target, so start I again
+                last_error = error
+                last_time = now
+
+                if abs(error) < DRIVE_TOLERANCE:
+                    self.stop_motors()  # close enough, let it slow down
+                    i_power = 0
+                    if abs(change) < DRIVE_MAX_SPEED_STOP:
+                        return True
+                    continue
+
+                # I: the longer it is stuck near the target, the harder it pushes
+                if abs(error) < DRIVE_I_ZONE:
+                    i_power += error * DRIVE_KI * dt
+                    i_power = max(-DRIVE_I_MAX, min(DRIVE_I_MAX, i_power))
+
+                output = (error * DRIVE_KP) + i_power + (change * DRIVE_KD)  # P + I + D
+                power = int(min(DRIVE_MAX, DRIVE_BASE + abs(output)))
+
+                # Steering: turn back toward the heading it should be holding
+                off_course = self.heading_error(self.heading)
+                if off_course is None:
+                    off_course = 0  # missed reading, go straight for now
+                steer = int(max(-STEER_MAX, min(STEER_MAX, off_course * STEER_KP)))
+                print("off", off_course, "steer", steer)
+                if output > 0:
+                    self.move_forward(power, steer)
+                else:  # brake, or back up if it went too far
+                    self.move_backward(power, steer)
+            return False  # ran out of time
+        finally:
+            self.stop_motors()
