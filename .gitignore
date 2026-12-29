@@ -1,2 +1,8 @@
-.vscode
+# Only the wireless tools in .vscode are shared
+.vscode/*
+!.vscode/tasks.json
+!.vscode/pico_console.py
+!.vscode/pico_transfer.py
+!.vscode/pico-buttons/
 .venv
+__pycache__/

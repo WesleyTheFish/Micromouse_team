@@ -1,0 +1,17 @@
+{
+    "name": "pico-buttons",
+    "displayName": "Pico buttons",
+    "description": "Status bar buttons for the Pico wireless console",
+    "version": "1.0.0",
+    "publisher": "micromouse",
+    "engines": { "vscode": "^1.80.0" },
+    "main": "./extension.js",
+    "activationEvents": ["workspaceContains:.vscode/pico_console.py"],
+    "contributes": {
+        "commands": [
+            { "command": "pico.upload", "title": "Pico: Upload changed code" },
+            { "command": "pico.stop", "title": "Pico: Ctrl+C (stop the program)" },
+            { "command": "pico.run", "title": "Pico: Ctrl+D (run code.py)" }
+        ]
+    }
+}

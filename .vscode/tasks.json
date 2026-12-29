@@ -1,0 +1,40 @@
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "Pico wireless console",
+            "type": "process",
+            "command": "py",
+            "args": ["-3", "${workspaceFolder}\\.vscode\\pico_console.py", "${input:sourceFolder}"],
+            "problemMatcher": [],
+            "presentation": {
+                "reveal": "always",
+                "focus": true,
+                "panel": "dedicated",
+                "clear": true
+            }
+        },
+        {
+            "label": "Pico wireless transfer",
+            "type": "process",
+            "command": "py",
+            "args": ["-3", "${workspaceFolder}\\.vscode\\pico_transfer.py", "${input:sourceFolder}"],
+            "problemMatcher": [],
+            "presentation": {
+                "reveal": "always",
+                "focus": true,
+                "panel": "dedicated",
+                "clear": true
+            }
+        }
+    ],
+    "inputs": [
+        {
+            "id": "sourceFolder",
+            "type": "pickString",
+            "description": "Which folder in src should go to the Pico?",
+            "options": ["integrated", "pico"],
+            "default": "integrated"
+        }
+    ]
+}
