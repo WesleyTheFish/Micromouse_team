@@ -1,16 +1,29 @@
 Micromouse_team
 ===
 
-This repository contains a Micromouse project with three main parts:
+Code for a micromouse: a small robot that finds its own way to the middle of a maze. The robot runs CircuitPython on a Raspberry Pi Pico 2 W.
 
-- A desktop Python maze simulator and solver (under `src/maze_solver/`).
-- Prototype CircuitPython code to communicate with different sensors on a Pico-based robot (under `src/pico/`).
-- The maze solver running on the robot (under `src/integrated/`).
+- `src/integrated/` is the code that runs on the robot. **Most work happens here.**
+- `src/pico/` has the basic code for each part, and the CircuitPython libraries.
+- `src/maze_solver/` is a maze simulator that runs on a computer.
+- `src/wifi/` has `boot.py`, which picks the robot's Wi-Fi network when it turns on.
+- `.vscode/` has the wireless console, the uploader and the VS Code buttons.
 
-Summary
+**New here?** Follow [Wireless Setup](#wireless-setup) to run the robot. For a brand new Pico, do [System Setup](#system-setup) first.
+
+What Works
+----------
+| Part | Status |
+| --- | --- |
+| Motors, left encoder, IMU and distance sensors | Working |
+| Wireless console and upload | Working |
+| Turning to a heading | Working |
+| Driving a set distance | In progress. It doesn't steer yet |
+| Maze solver in the simulator | Working |
+| Maze solver on the robot | Not ready. See [Known Issues](#known-issues) |
+
+Folders
 -------
-
-This README briefly describes what each folder does, how to run the simulator, known issues in the hardware code, and suggested next steps.
 
 1) src/maze_solver/
 	 - Purpose: A text-mode maze simulator and Micromouse-style solver. It models the maze as Cells and Walls and uses a flood-fill (weight propagation) algorithm to compute shortest paths to the finish.
@@ -28,20 +41,18 @@ This README briefly describes what each folder does, how to run the simulator, k
 		 ```
 
 2) src/pico/
-	 - Purpose: CircuitPython code that implements a small `Assembly` class that composes motors, encoders, ToF distance sensors, and an IMU for a Pico robot.
+	 - Purpose: the basic code for each part of the robot, for trying one part at a time.
 	 - Key modules:
-		 - `assembly.py` — high-level assembly combining `Motor`, `Encoder`, and `IMU` objects and providing simple motion methods (forward/back/turn).
-		 - `motor.py` — simple motor wrapper using `digitalio` for direction and `pwmio.PWMOut` for speed control.
-		 - `encoder.py` — intended quadrature encoder reader.
-		 - `imu.py` — wrapper around an Adafruit BNO055 driver.
-		 - `distance_sensor.py`, `oled.py` — Not implemented yet.
-		 - `code.py` — a short demo script that instantiates `Assembly` and runs a brief forward/back motion.
-	 - Notes: This code targets CircuitPython on a Pico and depends on Adafruit libraries (e.g., `adafruit_bno055`, `adafruit_vl53l1x`, `adafruit_displayio_ssd1306`). It is prototype-level and requires small fixes to run on hardware.
+		 - `assembly.py` — sets up every part on the right pins. It can only drive forward and stop.
+		 - `motor.py`, `encoder.py`, `imu.py`, `distance_sensor.py` — one file for each kind of part. See [Component Usage](#component-usage).
+		 - `code.py` — only sets up the robot. It doesn't drive.
+		 - `lib/` — the CircuitPython libraries. The robot needs these for `src/integrated` too.
 
 3) src/integrated/
 	 - Purpose: The maze solver and the robot code together. This is what the mouse runs in the maze.
-	 - Copies of `src/pico`: `encoder.py`, `imu.py` and `motor.py` are the same. `assembly.py` and `distance_sensor.py` also have what the solver needs. A fix in one folder needs copying to the other.
+	 - Copies of `src/pico`: `encoder.py` and `motor.py` are the same. `assembly.py`, `distance_sensor.py` and `imu.py` have more in them here. A fix in one folder needs copying to the other.
 	 - Other modules:
+		 - `assembly.py` — the whole robot: driving, turning and looking for walls. The PID tuning numbers are at the top.
 		 - `maze.py` — the mouse's map and flood fill, stored as plain numbers so it fits in the Pico's memory.
 		 - `mouse.py` — decides where to go. It only talks to the hardware through four `Assembly` methods, listed at the top of the file.
 		 - `code.py` — the file the Pico starts. It only has the `DEBUG` switch. `True`: wait for commands from the console. `False`: **drive by itself every time the robot turns on**.
@@ -100,69 +111,124 @@ Your computer and the robot must be on the same network. If the robot doesn't kn
 
 System Setup
 ----------------
-1. Install CircuitPython on a Pico using: https://circuitpython.org/board/raspberry_pi_pico/ 
-2. Clone this repo on a laptop.
-3. depending on your OS, you need to open a specific type of terminal.
-	- Windows: Open Git Bash.
-	- macOS/Linux: Open Standard Terminal.
-4. Run shell script: "./transfer.sh /d". 
-	- The first argument accesses the shell script, make sure that the shell script is in the root folder where the terminal is located. 
-	- The second argument "/d", is the letter of the drive the board shows up as when plugged in. If it is a different letter, change the argument accordingly. The drive should show up as "CIRCUITPY (E:)". The letter in the script should be lowercase.
+How to set up a **new** Pico 2 W. You only do this once for each Pico, over USB.
+
+1. Install CircuitPython from [circuitpython.org](https://circuitpython.org/board/raspberry_pi_pico2_w/). The Pico then shows up as a drive called `CIRCUITPY`.
+2. Clone this repo, then open a terminal in the `Micromouse_team` folder. On Windows, use Git Bash.
+3. Copy the libraries, then the robot code. Replace `/d` with your Pico's drive letter in lowercase. On a Mac, use `/Volumes/CIRCUITPY`.
+
+	```
+	./transfer.sh /d
+	./transfer.sh /d integrated
+	```
+4. Copy `src/wifi/boot.py` onto the `CIRCUITPY` drive, next to `code.py`.
+5. Make a file called `settings.toml` on the same drive. Choose your own Pico password. **Never put this file in the repo.**
+
+	```
+	CIRCUITPY_WEB_API_PASSWORD = "Pico password"
+	WIFI_1_NAME = "network name"
+	WIFI_1_PASSWORD = "network password"
+	```
+6. Unplug the Pico and plug it back in, so it joins the Wi-Fi.
+7. Find the Pico's name. On the same Wi-Fi, open `http://circuitpython.local` in a browser. The address changes to the Pico's own name, such as `cpy-123abc.local`. Close the tab afterward, because the Pico only allows one connection.
+8. Put that name in `DEFAULT_HOST` at the top of `.vscode/pico_console.py`.
 
 Making Changes
 ----------------
-1. When testing, make all changes in the repo, NOT the pico drive. When you want to test the changes, upload it over Wi-Fi (see Wireless Setup) or run the shell script to transfer the updated code to the pico drive.
-2. When done, commit and push changes to the repo.
+1. Make a branch from an up-to-date `main`. Name it for what it does, such as `feature/move_function`, `fix/...` or `docs/...`.
+2. Change the code in this repo, **not** on the Pico's drive.
+3. Upload it to the robot and test it. Use Wi-Fi (see [Wireless Setup](#wireless-setup)), or `transfer.sh` over USB.
+4. Commit and push your branch.
+5. When it works on the robot, open a pull request on GitHub and merge it into `main`.
 
-## Component Usage
+Component Usage
+---------------
+With `DEBUG = True`, you can type any of these at the console's `READY` prompt. `robot` is already set up there.
 
-### IMU 
-- Accessible Fields
-	- **temperature** - The sensor temperature in degrees Celsius.
-	- **acceleration** - This is a 3-tuple of X, Y, Z axis accelerometer values in meters per second squared.
-	- **magnetic** - This is a 3-tuple of X, Y, Z axis magnetometer values in microteslas.
-	- **gyro** - This is a 3-tuple of X, Y, Z axis gyroscope values in degrees per second.
-	- **euler** - This is a 3-tuple of orientation Euler angle values.
-	- **quaternion** - This is a 4-tuple of orientation quaternion values.
-	- **linear_acceleration** - This is a 3-tuple of X, Y, Z linear acceleration values (i.e. without effect of gravity) in meters per second squared.
-	- **gravity** - This is a 3-tuple of X, Y, Z gravity acceleration values (i.e. without the effect of linear acceleration) in meters per second squared.
+### Pins
 
-### ToF Sensor
+| Part | Pins |
+| --- | --- |
+| Right motor | GP10 and GP9 for direction, GP12 for speed |
+| Left motor | GP22 and GP11 for direction, GP8 for speed |
+| Right encoder | GP15, GP14 |
+| Left encoder | GP0, GP1 |
+| IMU | SCL GP26, SDA GP27 |
+| Front distance sensor | SCL GP21, SDA GP20 |
+| Left distance sensor | SCL GP17, SDA GP16 |
+| Right distance sensor | SCL GP3, SDA GP2 |
 
-### OLED Display
+All three distance sensors use I2C address `0x29`, so each one needs its own pair of pins.
+
+### Whole Robot
+- `robot.turn_to_heading_pid(heading)` turns on the spot to face a compass heading, from 0 to 360 degrees. It returns `True` if it got there.
+- `robot.move_forward_distance(mm)` drives forward. One maze cell is 180 mm. It returns `True` if it got there.
+- `robot.get_walls()` looks left, ahead and right. Each answer is `True` (wall), `False` (open) or `None` (can't tell).
+- `robot.stop_motors()` stops both motors.
+
+### IMU
+A BNO055. It tells the robot which way it is facing.
+- `robot.imu.getHeading()` is the direction in degrees, 0 to 360, increasing clockwise. It can be `None` if a reading was missed.
+- `robot.imu.get_accurate_heading()` waits until the heading is steady. Use it right after the robot starts.
+
+The other readings are on `robot.imu.sensor`:
+- **temperature** - The sensor temperature in degrees Celsius.
+- **acceleration** - X, Y, Z acceleration, in meters per second squared.
+- **linear_acceleration** - The same, without gravity.
+- **gravity** - Only the gravity part, in meters per second squared.
+- **magnetic** - X, Y, Z magnetometer values, in microteslas.
+- **gyro** - How fast it is turning around X, Y, Z, in radians per second.
+- **euler** - Three orientation angles in degrees. The first one is the heading.
+- **quaternion** - The orientation as four numbers.
+
+### ToF Sensors
+Three VL53L4CX sensors, which measure distance with light: `front_distance`, `left_distance` and `right_distance`.
+- `robot.front_distance.get_distance()` is the distance in cm. It returns `-1` if there is no new measurement yet, so ask again. A new one takes about 50 ms.
+- `robot.front_distance.see_wall(12)` is `True` if something is closer than 12 cm, `False` if not, and `None` if it can't tell.
+- `offset_cm` in `assembly.py` corrects each sensor, because they read a little too far.
+- They are in short mode, which reaches about 136 cm.
 
 ### DC Motors
+Two motors, driven through an L293D motor driver. Speed is a power from 0 to 65535.
+- `robot.motor_left.move_forward(speed)` and `move_backward(speed)` run one motor.
+- `robot.motor_left.stop()` stops it.
+- `robot.move_forward(speed)` and `robot.move_backward(speed)` run both. The right motor always gets 350 more power than the left.
+- At the `READY` prompt the motors stop as soon as a command ends. To see one move, keep the command running: `robot.move_forward(7000); time.sleep(1)`.
+- The same power is weaker on a low battery, so test with a charged one.
 
 ### Encoders
+They count how far a wheel has turned. **Use the left one.** The right one only has one working signal.
+- `robot.left_encoder.position` is the count since the last reset. It goes up when driving forward.
+- `robot.left_encoder.reset()` sets it back to 0.
+- `robot.left_encoder.get_speed()` is counts per second since the last time you asked.
+- One wheel turn is 905 counts, and the wheel is 31.0 mm across. `MM_PER_COUNT` in `assembly.py` turns counts into mm.
 
+Known Issues
+------------
+- `move_forward_distance` doesn't steer yet, so the robot can curve.
+- The maze solver can't run on the robot yet. `mouse.py` calls `turn_to_heading`, but `assembly.py` names it `turn_to_heading_pid`.
+- The right encoder only has one working signal.
+- The wireless console only works on Windows.
 
-Known issues (pico code)
-------------------------
-- Live async encoder reading needs to be implemented
+Next Steps
+----------
+1. Drive straight by holding a heading.
+2. Stay centered between the walls.
+3. Use the front sensor to stop at the right distance from a wall.
+4. Run the maze solver on the robot.
 
 Languages
 -----------
-- Python
-- Circuit Python
-- Markdown
+- Python: the simulator, and the wireless console
+- CircuitPython: the robot
+- JavaScript: the VS Code buttons
+- Bash: `transfer.sh`
 
 Required Packages
 -------
-| Desktop / Standard    | CircuitPython / Hardware  |
-|           ---         |           ---             |
-|        Colorama       |         digitalio         |
-|                       |          pwmio            |
-|                       |          board            |
-|                       |          asyncio          |
-|                       |          time             |
-|                       | adafruit_vl53l1x (ToF sensor) |
-|                       |    adafruit_bno055 (IMU)  |
-
-
-
-
-	
-
+- **Simulator:** `colorama`. Install it with `pip install colorama`.
+- **Wireless console:** nothing extra, only Python 3.
+- **Robot:** everything is in `src/pico/lib`. The main ones are `adafruit_bno055` (IMU) and `vl53l4cx` (distance sensors). The rest, such as `board` and `pwmio`, are built into CircuitPython.
 
 Authors
 ---------------
