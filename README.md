@@ -46,7 +46,6 @@ This README briefly describes what each folder does, how to run the simulator, k
 		 - `mouse.py` — decides where to go. It only talks to the hardware through four `Assembly` methods, listed at the top of the file.
 		 - `code.py` — starts the run. The start and finish cells are set here. It drives 5 seconds after it starts, including when it is copied to the Pico.
 	 - Copy it to the Pico: `./transfer.sh /d integrated`. It uses the libraries in `src/pico/lib`, so the Pico needs one plain `./transfer.sh /d` first.
-	 - Test the solver on a computer: `python tests/test_pico_solver.py` (needs `colorama`).
 
 System Setup
 ----------------
