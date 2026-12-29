@@ -37,6 +37,13 @@ DRIVE_I_MAX = 4000  # most power I may add
 DRIVE_TOLERANCE = 2  # mm, close enough to stop
 DRIVE_MAX_SPEED_STOP = 15  # mm per second, slow enough to count as stopped
 
+# --- Steering Parameters (keeps it straight while driving) ---
+STEER_KP = 400  # power per degree off course
+STEER_KI = 400  # power added each second, per degree off course
+STEER_KD = 20  # damping power per degree per second
+STEER_I_MAX = 1500  # most power I may add
+STEER_MAX = 4000  # most it may add to one wheel and take from the other
+
 # --- Drive geometry ---
 WHEEL_DIAMETER_MM = 31.0  # rolling diameter, from three 17 inch rolls
 COUNTS_PER_WHEEL_REV = 905  # left encoder, measured by hand-turning the wheel
@@ -112,7 +119,7 @@ class Assembly:
 
     def turn_to_heading_pid(self, heading, timeout=5):
         """Turns on the spot to face `heading` using PID. Returns True if it got there."""
-        self.heading = heading  # the drive after this turn holds this heading
+        self.heading = heading
         start = time.monotonic()
         last_time = start
         last_error = None
@@ -167,14 +174,21 @@ class Assembly:
             return None
         return (heading - current + 180) % 360 - 180
 
-    def move_forward_distance(self, distance_mm, timeout=5):
-        """Drives distance_mm using PID on the left encoder. Returns True if it got there.
-        It doesn't steer yet, and it doesn't look for walls."""
+    def move_forward_distance(self, distance_mm=180, timeout=5):
+        """Drives distance_mm in the direction it is facing. Returns True if it got there.
+        One PID controls the distance and another keeps it straight.
+        It doesn't look for walls yet."""
+        self.heading = self.imu.get_accurate_heading()  # the direction to hold
         self.left_encoder.reset()
         start = time.monotonic()
         last_time = start
         last_error = distance_mm
+
         i_power = 0  # power built up by I
+        last_off_course = 0
+
+        steer_i = 0  # steering power built up by I
+        steer = 0
         try:
             while time.monotonic() - start < timeout:
                 # Sleep a bit so the encoder has time to count, and so we don't hammer the CPU
@@ -194,6 +208,19 @@ class Assembly:
                 last_error = error
                 last_time = now
 
+                # Steering PID: positive steer turns right, back toward the heading
+                off_course = self.heading_error(self.heading)
+                if off_course is not None:  # on a missed reading, keep the last steer
+                    turn_rate = (last_off_course - off_course) / dt
+                    last_off_course = off_course
+
+                    steer_i += off_course * STEER_KI * dt
+                    steer_i = max(-STEER_I_MAX, min(STEER_I_MAX, steer_i))
+
+                    # Calculate steering correction using PID formula
+                    steer = off_course * STEER_KP + steer_i - (turn_rate * STEER_KD)
+                    steer = int(max(-STEER_MAX, min(STEER_MAX, steer)))
+
                 # check if it is close enough to the target, and slow enough to count as stopped
                 if abs(error) < DRIVE_TOLERANCE:
                     self.stop_motors()  # close enough, let it slow down
@@ -210,9 +237,9 @@ class Assembly:
                 output = error * DRIVE_KP + i_power - velocity * DRIVE_KD  # P + I + D
                 power = int(min(DRIVE_MAX, DRIVE_BASE + abs(output)))
                 if output > 0:
-                    self.move_forward(power)
+                    self.move_forward(power, steer)
                 else:  # brake, or back up if it went too far
-                    self.move_backward(power)
+                    self.move_backward(power, steer)
             return False  # ran out of time
         finally:
             self.stop_motors()

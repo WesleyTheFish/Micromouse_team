@@ -2,9 +2,8 @@
 
 
 def run(robot):
-    robot.heading = robot.imu.get_accurate_heading()  # waits until the IMU is steady
-
-    print("Got there:", robot.move_forward_distance(360))
+    print("Got there:", robot.move_forward_distance(1000))
+    print("Degrees off course:", robot.heading_error(robot.heading))
 
     # To solve the maze instead:
     # START = (0, 15)  # bottom left corner
