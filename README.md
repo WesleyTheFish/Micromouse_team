@@ -44,8 +44,59 @@ This README briefly describes what each folder does, how to run the simulator, k
 	 - Other modules:
 		 - `maze.py` — the mouse's map and flood fill, stored as plain numbers so it fits in the Pico's memory.
 		 - `mouse.py` — decides where to go. It only talks to the hardware through four `Assembly` methods, listed at the top of the file.
-		 - `code.py` — starts the run. The start and finish cells are set here. It drives 5 seconds after it starts, including when it is copied to the Pico.
+		 - `code.py` — the file the Pico starts. It only has the `DEBUG` switch. `True`: wait for commands from the console. `False`: **drive by itself every time the robot turns on**.
+		 - `run.py` — what the robot does in one run. Change this file to try things.
+		 - `debug.py` — the console prompt, and loading new code without restarting. You shouldn't need to change it.
 	 - Copy it to the Pico: `./transfer.sh /d integrated`. It uses the libraries in `src/pico/lib`, so the Pico needs one plain `./transfer.sh /d` first.
+
+Wireless Setup
+----------------
+How to run the robot and upload code to it over Wi-Fi from VS Code. The robot's Pico 2 W is already set up, so this is only for your computer. It works on Windows only.
+
+**Once**
+1. Install [VS Code](https://code.visualstudio.com/), [Git](https://git-scm.com/) and Python 3 from [python.org](https://www.python.org/downloads/).
+2. Get the code:
+
+	```
+	git clone https://github.com/WesleyTheFish/Micromouse_team.git
+	```
+3. In VS Code, click **File > Open Folder** and pick the `Micromouse_team` folder. If it asks whether you trust the authors, click **Yes**.
+4. Add the Pico buttons. They are an extension that comes with this repo, not from the VS Code store.
+	- Open the Extensions panel (**Ctrl+Shift+X**), click **⋯** at the top, and choose **Install from VSIX...**
+	- Pick `.vscode/pico-buttons/pico-buttons.vsix`.
+	- **Upload to Pico**, **Ctrl+C** and **Ctrl+D** show up in the bar at the bottom. If they don't, close VS Code and open the folder again.
+5. Ask the team for the Pico password. Never put it in this repo.
+
+**Connect to the robot's Wi-Fi**
+
+Your computer and the robot must be on the same network. If the robot doesn't know your network:
+1. Plug the Pico in with USB and open `settings.toml` on its drive.
+2. Add your network with the next unused number, up to 9. It must be a 2.4 GHz network.
+
+	```
+	WIFI_5_NAME = "network name"
+	WIFI_5_PASSWORD = "network password"
+	```
+3. Unplug USB, then turn the robot off and on. `boot.py` (kept in `src/wifi/`) joins the first network on the list that it can see.
+
+**Every time**
+1. Turn on the robot, with USB unplugged.
+2. Click **Upload to Pico**. The first click only opens the console. Pick `integrated` and type the Pico password. Nothing shows as you type.
+3. When it says `Connected`, click **Upload to Pico** again. This saves your files and copies the ones that changed.
+4. Wait for `READY`. If it doesn't show up after about 10 seconds, press **Tab**.
+5. Put the robot in place and press **Enter**. **It drives right away.**
+
+**Keys in the console**
+- **Enter** at `READY`: do one run.
+- A command such as `robot.get_walls()`, then **Enter**: run just that. The motors stop when it ends.
+- **Ctrl+C**: stop a run. At `READY`, it quits the program instead.
+- **Ctrl+D**: restart the program.
+- **Ctrl+]**: close the console.
+
+**If it doesn't connect**
+- Only one person can be connected at a time. Close other consoles, and any browser tab open on the Pico.
+- Check that your computer and the robot are on the same Wi-Fi.
+- Without the buttons, use **Terminal > Run Task > Pico wireless console**, and press **F7** to upload.
 
 System Setup
 ----------------
@@ -60,7 +111,7 @@ System Setup
 
 Making Changes
 ----------------
-1. When testing, make all changes in the repo, NOT the pico drive. When you want to test the changes, run the shell script to transfer the updated code to the pico drive.
+1. When testing, make all changes in the repo, NOT the pico drive. When you want to test the changes, upload it over Wi-Fi (see Wireless Setup) or run the shell script to transfer the updated code to the pico drive.
 2. When done, commit and push changes to the repo.
 
 ## Component Usage
