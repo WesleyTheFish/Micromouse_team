@@ -5,8 +5,8 @@ from mouse import Mouse
 
 def run(robot):
     # To solve the maze instead:
-    START = (0, 15)  # bottom left corner
-    START_DIRECTION = 0  # facing up, away from the bottom wall
+    START = (0, 0)  # top left corner of the map, whichever real corner it is
+    START_DIRECTION = 90  # facing right: outer walls behind it and on its left
     FINISH = [(7, 7), (8, 7), (7, 8), (8, 8)]
     MAZE_SIZE = 16
 

@@ -206,7 +206,7 @@ They count how far a wheel has turned. **Use the left one.** The right one only 
 Known Issues
 ------------
 - `move_forward_distance` doesn't steer yet, so the robot can curve.
-- The maze solver can't run on the robot yet. `mouse.py` calls `turn_to_heading`, but `assembly.py` names it `turn_to_heading_pid`.
+- The maze solver hasn't finished a maze on the robot yet. It has only been tested in simulation.
 - The right encoder only has one working signal.
 - The wireless console only works on Windows.
 
