@@ -5,6 +5,7 @@ import adafruit_bno055  # type: ignore
 
 class IMU:
     def __init__(self, i2c):
+        self.i2c = i2c  # kept so code.py can free its pins, because the sensor hides it
         self.sensor = adafruit_bno055.BNO055_I2C(i2c)
         print("IMU successfully running")
 

@@ -1,6 +1,5 @@
 import time
 
-import busio  # type: ignore
 import vl53l4cx  # type: ignore
 
 # What the sensor says about each measurement

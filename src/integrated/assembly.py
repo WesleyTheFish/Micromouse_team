@@ -22,7 +22,6 @@ PID_KP = 200  # power per degree left to turn
 PID_KI = 800  # power added each second, per degree left to turn
 PID_KD = 15  # braking power per degree per second
 
-
 PID_BASE = 5000  # always added, a bit less than it takes to move the mouse
 PID_I_ZONE = 20  # degrees, I only builds up when it is closer than this
 PID_I_MAX = 4000  # most power I may add
@@ -38,17 +37,12 @@ DRIVE_I_MAX = 4000  # most power I may add
 DRIVE_TOLERANCE = 2  # mm, close enough to stop
 DRIVE_MAX_SPEED_STOP = 15  # mm per second, slow enough to count as stopped
 
-# --- Steering Parameters (keeps it straight while driving) ---
-STEER_KP = 400  # power per degree off course
-STEER_MAX = 4000  # most it may add to one wheel and take from the other
-
 # --- Drive geometry ---
 WHEEL_DIAMETER_MM = 31.0  # rolling diameter, from three 17 inch rolls
 COUNTS_PER_WHEEL_REV = 905  # left encoder, measured by hand-turning the wheel
 MM_PER_COUNT = (math.pi * WHEEL_DIAMETER_MM) / COUNTS_PER_WHEEL_REV
 
 # --- Walls Distances ---
-WALL_TARGET_CM = 5.2  # right sensor reading (corrected) with the mouse centered
 WALL_SEEN_CM = 12  # closer than this counts as a wall of the cell the mouse is in
 
 
@@ -130,13 +124,13 @@ class Assembly:
                 if error is None:
                     continue  # missed reading, try again
 
-                # How fast the error is changing, in degrees per second
+                # How fast it is turning, in degrees per second. Positive = right
                 now = time.monotonic()
                 dt = now - last_time
                 if last_error is None:
-                    change = 0
+                    turn_rate = 0
                 else:
-                    change = ((error - last_error + 180) % 360 - 180) / dt
+                    turn_rate = ((last_error - error + 180) % 360 - 180) / dt
                     if error * last_error < 0:
                         i_power = 0  # it crossed the target, so start I again
                 last_error = error
@@ -145,7 +139,7 @@ class Assembly:
                 if abs(error) < TURN_TOLERANCE:
                     self.stop_motors()  # close enough, let it slow down
                     i_power = 0
-                    if abs(change) < TURN_MAX_SPEED_STOP:
+                    if abs(turn_rate) < TURN_MAX_SPEED_STOP:
                         return True
                     continue
 
@@ -154,7 +148,7 @@ class Assembly:
                     i_power += error * PID_KI * dt
                     i_power = max(-PID_I_MAX, min(PID_I_MAX, i_power))
 
-                output = error * PID_KP + i_power + change * PID_KD  # P + I + D
+                output = error * PID_KP + i_power - turn_rate * PID_KD  # P + I + D
                 power = int(min(TURN_MAX, PID_BASE + abs(output)))
                 if output > 0:  # turn right
                     self.motor_right.move_backward(power)
@@ -174,7 +168,8 @@ class Assembly:
         return (heading - current + 180) % 360 - 180
 
     def move_forward_distance(self, distance_mm, timeout=5):
-        """Drives distance_mm using PID, holding self.heading. Returns True if it got there."""
+        """Drives distance_mm using PID on the left encoder. Returns True if it got there.
+        It doesn't steer yet, and it doesn't look for walls."""
         self.left_encoder.reset()
         start = time.monotonic()
         last_time = start
@@ -182,28 +177,28 @@ class Assembly:
         i_power = 0  # power built up by I
         try:
             while time.monotonic() - start < timeout:
+                # Sleep a bit so the encoder has time to count, and so we don't hammer the CPU
                 time.sleep(0.01)
+
                 traveled = self.left_encoder.position * MM_PER_COUNT  # mm so far
                 error = distance_mm - traveled  # mm left to go, negative = went too far
 
-                # Still at the start after 1 second: it's stuck, or the encoder isn't counting
-                if time.monotonic() - start > 1 and traveled < 5:
-                    print("Not moving, stopping")
-                    return False
-
-                # How fast the error is changing, in mm per second
+                # How fast it is driving, in mm per second. Positive = forward
                 now = time.monotonic()
                 dt = now - last_time
-                change = (error - last_error) / dt
+                velocity = (last_error - error) / dt
+
+                # Reset I term if it crossed the target
                 if error * last_error < 0:
                     i_power = 0  # it crossed the target, so start I again
                 last_error = error
                 last_time = now
 
+                # check if it is close enough to the target, and slow enough to count as stopped
                 if abs(error) < DRIVE_TOLERANCE:
                     self.stop_motors()  # close enough, let it slow down
                     i_power = 0
-                    if abs(change) < DRIVE_MAX_SPEED_STOP:
+                    if abs(velocity) < DRIVE_MAX_SPEED_STOP:
                         return True
                     continue
 
@@ -212,19 +207,12 @@ class Assembly:
                     i_power += error * DRIVE_KI * dt
                     i_power = max(-DRIVE_I_MAX, min(DRIVE_I_MAX, i_power))
 
-                output = (error * DRIVE_KP) + i_power + (change * DRIVE_KD)  # P + I + D
+                output = error * DRIVE_KP + i_power - velocity * DRIVE_KD  # P + I + D
                 power = int(min(DRIVE_MAX, DRIVE_BASE + abs(output)))
-
-                # Steering: turn back toward the heading it should be holding
-                off_course = self.heading_error(self.heading)
-                if off_course is None:
-                    off_course = 0  # missed reading, go straight for now
-                steer = int(max(-STEER_MAX, min(STEER_MAX, off_course * STEER_KP)))
-                print("off", off_course, "steer", steer)
                 if output > 0:
-                    self.move_forward(power, steer)
+                    self.move_forward(power)
                 else:  # brake, or back up if it went too far
-                    self.move_backward(power, steer)
+                    self.move_backward(power)
             return False  # ran out of time
         finally:
             self.stop_motors()
