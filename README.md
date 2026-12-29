@@ -8,6 +8,7 @@ Code for a micromouse: a small robot that finds its own way to the middle of a m
 - `src/maze_solver/` is a maze simulator that runs on a computer.
 - `src/wifi/` has `boot.py`, which picks the robot's Wi-Fi network when it turns on.
 - `.vscode/` has the wireless console, the uploader and the VS Code buttons.
+- `hardware/chassis/step/` has the STEP files for the 3D-printed chassis. See [Chassis](#chassis).
 
 **New here?** Follow [Wireless Setup](#wireless-setup) to run the robot. For a brand new Pico, do [System Setup](#system-setup) first.
 
@@ -21,6 +22,7 @@ What Works
 | Driving a set distance | In progress. It doesn't steer yet |
 | Maze solver in the simulator | Working |
 | Maze solver on the robot | Not ready. See [Known Issues](#known-issues) |
+| Chassis | Newest motor mounts and battery platform not tested yet. See [Chassis](#chassis) |
 
 Folders
 -------
@@ -203,12 +205,67 @@ They count how far a wheel has turned. **Use the left one.** The right one only 
 - `robot.left_encoder.get_speed()` is counts per second since the last time you asked.
 - One wheel turn is 905 counts, and the wheel is 31.0 mm across. `MM_PER_COUNT` in `assembly.py` turns counts into mm.
 
+Chassis
+-------
+The motors, battery and wheels are held by 3D-printed parts that bolt to the v2 circuit board. The STEP files are in `hardware/chassis/step/`. They open in most CAD programs, and in slicers such as Bambu Studio.
+
+**Not tested yet:** the current `battery_platform` and motor mounts haven't been tried on the robot. The platform has springs that press on the backs of the three distance sensors to stop them wiggling. Where the sensors sit was estimated from a photo, so [check the gaps](#check-the-sensor-gaps) before printing it.
+
+### Printed Parts
+Print in PLA, without supports.
+
+| File | Print | Walls | Infill | Layer height | Which way up |
+| --- | --- | --- | --- | --- | --- |
+| `battery_platform.step` | 1 | 3 | 25% | 0.20 mm | Upside down, flat deck on the bed |
+| `motor_mount_right.step` and `motor_mount_left.step` | 1 of each | 4 | 60% | 0.20 mm | Upside down, the face that touches the board on the bed |
+| `front_skid.step` | 1 | 4 | 40% | 0.20 mm | On its side |
+| `wheel_A_3.15mm_bore.step` or `wheel_B_3.25mm_bore.step` | 2 of one kind | 4 | 40% | 0.16 mm | Spoked outer face on the bed, hub up |
+| `motor_spacer_3.8mm.step` or `motor_spacer_4.0mm.step` | 2 of one kind | 4 | 100% | 0.20 mm | Flat |
+
+- **Wheels:** use the tightest bore that goes onto the motor shaft with firm finger pressure.
+- **Motor spacers:** use the thickest pair that still lets the motor mounts sit flat on the board.
+- `micromouse_assembly.step` is the whole robot, for checking fits in CAD. The board, motors, battery, screws and O-rings in it are simplified, so don't measure from them.
+
+### Hardware
+
+| Item | Quantity | Where it goes |
+| --- | --- | --- |
+| M2 x 12 screw | 4 | Through the battery platform and board into the motor mounts |
+| M2 x 8 screw | 1 | Front skid |
+| M2 nylon washer | 1 | Under the front screw's head |
+| O-ring, 25 mm inner diameter x 3 mm thick | 4 | Tires, two on each wheel |
+| Battery strap, up to 16 mm wide | 1 | Holds the battery on the platform |
+
+The screws cut their own threads in the plastic, so you don't need nuts. Don't drill the board's holes bigger, because there may be copper close to them. The platform is sized for a 56 x 31 x 14 mm battery.
+
+### Check the Sensor Gaps
+Any version of the battery platform works for this, because its edges haven't moved. Fit it, then measure level with the platform, near the top of each sensor:
+
+| Gap | Should be about |
+| --- | --- |
+| Side edge of the platform's wide front part to the back of a side sensor | 8.0 to 8.9 mm |
+| Front edge of the platform to the back of the front sensor | 13.4 to 14.3 mm |
+
+On the current platform, measure from the flat deck, not from the springs. If a gap is outside its range, the springs need changing before you print.
+
+### Assembly
+1. Screw the front skid under the board, with its lip over the front edge. Tighten it gently.
+2. Plug in the encoder cables. Put a spacer on each motor, then set the motors in their mounts.
+3. Hold the mounts flat under the board. Lower the platform on top, easing each distance sensor outward over its two pads.
+4. Put in the four M2 x 12 screws. Tighten them evenly, and stop when they are snug.
+5. Put two O-rings on each wheel. Line up the flat side of the shaft and press the wheel on until it is about 0.5 mm from the mount. Hold the motor by its gearbox, not its encoder.
+6. Strap the battery down firmly.
+7. The springs move the distance sensors slightly, so check their readings again and update `offset_cm` in `assembly.py` if they changed.
+
+The feet behind the wheels stop the robot tipping backward. They sit about 3 mm above the floor, so only the wheels and the front skid should touch it.
+
 Known Issues
 ------------
 - `move_forward_distance` doesn't steer yet, so the robot can curve.
 - The maze solver can't run on the robot yet. `mouse.py` calls `turn_to_heading`, but `assembly.py` names it `turn_to_heading_pid`.
 - The right encoder only has one working signal.
 - The wireless console only works on Windows.
+- The newest battery platform and motor mounts haven't been tried on the robot. See [Chassis](#chassis).
 
 Next Steps
 ----------
