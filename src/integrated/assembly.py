@@ -51,6 +51,12 @@ CENTER_STOP_MM = 40  # this close to the end it stops leaning, so it ends up str
 LEFT_CENTER_CM = 5.0  # left reading with the mouse centered
 RIGHT_CENTER_CM = 4.6  # right reading with the mouse centered
 
+# --- Front Wall Parameters (stops in the middle of the cell before a wall) ---
+FRONT_CENTER_CM = 5.4  # front reading in the middle of a cell with a wall ahead
+FRONT_SEEN_CM = 30  # farther than this, ignore the front sensor
+FRONT_MATCH_MM = 25  # two readings must put the wall in the same place, this closely
+FRONT_FIX_MM = 40  # a wall this close to the planned stop just corrects the distance
+
 # --- Drive geometry ---
 WHEEL_DIAMETER_MM = 31.0  # rolling diameter, from three 17 inch rolls
 COUNTS_PER_WHEEL_REV = 905  # left encoder, measured by hand-turning the wheel
@@ -196,18 +202,22 @@ class Assembly:
         return 0  # no walls, so just drive straight
 
     def move_forward_distance(self, distance_mm=180, timeout=5):
-        """Drives distance_mm down the corridor. Returns True if it got there.
-        One PID controls the distance and another steers. The side walls tell it which way
-        to lean to get back to the middle. It doesn't look for a wall ahead yet."""
+        """Drives distance_mm down the corridor. Returns True if it got there, or False if
+        a wall was in the way. One PID controls the distance and another steers. The side
+        walls tell it which way to lean to get back to the middle."""
+        self.front_distance.get_new()  # throw away the old reading
         self.heading = self.imu.get_accurate_heading()  # the direction to hold
         self.left_encoder.reset()
         start = time.monotonic()
         last_time = start
         last_error = distance_mm
+        target = distance_mm  # mm, where to stop. A wall ahead can change it
+        last_wall_at = None  # mm from the start to the wall ahead
 
         i_power = 0  # power built up by I
         last_wheel_mm = 0
         traveled = 0  # mm along the corridor
+        last_traveled = 0
         angle = 0  # degrees turned away from the corridor, positive = right
         last_angle = 0
 
@@ -222,12 +232,30 @@ class Assembly:
                 wheel_mm = self.left_encoder.position * MM_PER_COUNT
                 traveled += (wheel_mm - last_wheel_mm) * math.cos(math.radians(angle))
                 last_wheel_mm = wheel_mm
-                error = distance_mm - traveled  # mm left to go, negative = went too far
+
+                # Front wall: stop in the middle of the cell before it.
+                # A real wall stays in the same place while the mouse drives toward it
+                front_cm = self.front_distance.get_new()
+                if front_cm is not None:
+                    wall_at = traveled + front_cm * 10
+                    target = distance_mm
+                    if (
+                        front_cm < FRONT_SEEN_CM
+                        and last_wall_at is not None
+                        and abs(wall_at - last_wall_at) < FRONT_MATCH_MM
+                    ):
+                        stop_at = max(0, wall_at - FRONT_CENTER_CM * 10)
+                        if stop_at < distance_mm + FRONT_FIX_MM:
+                            target = stop_at
+                    last_wall_at = wall_at
+
+                error = target - traveled  # mm left to go, negative = went too far
 
                 # How fast it is driving, in mm per second. Positive = forward
                 now = time.monotonic()
                 dt = now - last_time
-                velocity = (last_error - error) / dt
+                velocity = (traveled - last_traveled) / dt
+                last_traveled = traveled
 
                 # Reset I term if it crossed the target
                 if error * last_error < 0:
@@ -261,7 +289,7 @@ class Assembly:
                     self.stop_motors()  # close enough, let it slow down
                     i_power = 0
                     if abs(velocity) < DRIVE_MAX_SPEED_STOP:
-                        return True
+                        return target > distance_mm - FRONT_FIX_MM
                     continue
 
                 # I: the longer it is stuck near the target, the harder it pushes

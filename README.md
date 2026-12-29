@@ -183,7 +183,7 @@ The other readings are on `robot.imu.sensor`:
 
 ### ToF Sensors
 Three VL53L4CX sensors, which measure distance with light: `front_distance`, `left_distance` and `right_distance`.
-- `robot.front_distance.get_distance()` is the distance in cm. It returns `-1` if there is no new measurement yet, so ask again. A new one takes about 50 ms.
+- `robot.front_distance.get_latest()` is the distance in cm, or `999` if it doesn't see a wall. Run it twice, because the first answer can be from before you moved the mouse.
 - `robot.front_distance.see_wall(12)` is `True` if something is closer than 12 cm, `False` if not, and `None` if it can't tell.
 - `offset_cm` in `assembly.py` corrects each sensor, because they read a little too far.
 - They are in short mode, which reaches about 136 cm.
