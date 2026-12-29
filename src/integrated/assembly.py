@@ -44,6 +44,13 @@ STEER_KD = 20  # damping power per degree per second
 STEER_I_MAX = 1500  # most power I may add
 STEER_MAX = 4000  # most it may add to one wheel and take from the other
 
+# --- Centering Parameters (keeps it in the middle of the corridor) ---
+CENTER_KP = 3  # degrees to lean toward the middle, per cm off center
+CENTER_MAX = 6  # degrees, most it may lean
+CENTER_STOP_MM = 40  # this close to the end it stops leaning, so it ends up straight
+LEFT_CENTER_CM = 5.0  # left reading with the mouse centered
+RIGHT_CENTER_CM = 4.6  # right reading with the mouse centered
+
 # --- Drive geometry ---
 WHEEL_DIAMETER_MM = 31.0  # rolling diameter, from three 17 inch rolls
 COUNTS_PER_WHEEL_REV = 905  # left encoder, measured by hand-turning the wheel
@@ -174,10 +181,24 @@ class Assembly:
             return None
         return (heading - current + 180) % 360 - 180
 
+    def off_center(self):
+        """How many cm the mouse is from the middle. Positive = too far left."""
+        left = self.left_distance.get_latest()
+        right = self.right_distance.get_latest()
+        too_far_from_left = left - LEFT_CENTER_CM
+        too_far_from_right = right - RIGHT_CENTER_CM
+        if left < WALL_SEEN_CM and right < WALL_SEEN_CM:
+            return (too_far_from_right - too_far_from_left) / 2
+        if right < WALL_SEEN_CM:
+            return too_far_from_right
+        if left < WALL_SEEN_CM:
+            return -too_far_from_left
+        return 0  # no walls, so just drive straight
+
     def move_forward_distance(self, distance_mm=180, timeout=5):
-        """Drives distance_mm in the direction it is facing. Returns True if it got there.
-        One PID controls the distance and another keeps it straight.
-        It doesn't look for walls yet."""
+        """Drives distance_mm down the corridor. Returns True if it got there.
+        One PID controls the distance and another steers. The side walls tell it which way
+        to lean to get back to the middle. It doesn't look for a wall ahead yet."""
         self.heading = self.imu.get_accurate_heading()  # the direction to hold
         self.left_encoder.reset()
         start = time.monotonic()
@@ -185,7 +206,10 @@ class Assembly:
         last_error = distance_mm
 
         i_power = 0  # power built up by I
-        last_off_course = 0
+        last_wheel_mm = 0
+        traveled = 0  # mm along the corridor
+        angle = 0  # degrees turned away from the corridor, positive = right
+        last_angle = 0
 
         steer_i = 0  # steering power built up by I
         steer = 0
@@ -194,7 +218,10 @@ class Assembly:
                 # Sleep a bit so the encoder has time to count, and so we don't hammer the CPU
                 time.sleep(0.01)
 
-                traveled = self.left_encoder.position * MM_PER_COUNT  # mm so far
+                # Only count the part of the driving that goes along the corridor
+                wheel_mm = self.left_encoder.position * MM_PER_COUNT
+                traveled += (wheel_mm - last_wheel_mm) * math.cos(math.radians(angle))
+                last_wheel_mm = wheel_mm
                 error = distance_mm - traveled  # mm left to go, negative = went too far
 
                 # How fast it is driving, in mm per second. Positive = forward
@@ -208,11 +235,19 @@ class Assembly:
                 last_error = error
                 last_time = now
 
-                # Steering PID: positive steer turns right, back toward the heading
-                off_course = self.heading_error(self.heading)
-                if off_course is not None:  # on a missed reading, keep the last steer
-                    turn_rate = (last_off_course - off_course) / dt
-                    last_off_course = off_course
+                # Centering: lean toward the middle of the corridor
+                lean = self.off_center() * CENTER_KP  # degrees, positive = right
+                lean = max(-CENTER_MAX, min(CENTER_MAX, lean))
+                if error < CENTER_STOP_MM:
+                    lean = 0  # almost there, so straighten up
+
+                # Steering PID: positive steer turns right, toward the lean
+                heading_error = self.heading_error(self.heading)
+                if heading_error is not None:  # if missed, keep the last steer
+                    angle = -heading_error
+                    turn_rate = (angle - last_angle) / dt
+                    last_angle = angle
+                    off_course = lean - angle
 
                     steer_i += off_course * STEER_KI * dt
                     steer_i = max(-STEER_I_MAX, min(STEER_I_MAX, steer_i))
