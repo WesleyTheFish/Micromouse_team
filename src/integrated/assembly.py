@@ -70,7 +70,7 @@ COUNTS_PER_WHEEL_REV = 905  # left encoder, measured by hand-turning the wheel
 MM_PER_COUNT = (math.pi * WHEEL_DIAMETER_MM) / COUNTS_PER_WHEEL_REV
 
 # --- Walls Distances ---
-WALL_SEEN_CM = 12  # closer than this counts as a wall of the cell the mouse is in
+WALL_SEEN_CM = 9  # closer than this counts as a wall of the cell the mouse is in
 
 
 class Assembly:
@@ -151,11 +151,14 @@ class Assembly:
 
     def get_walls(self):
         """Looks left, ahead and right. Each is True (wall), False (open) or None (can't tell)."""
-        return (
-            self.left_distance.see_wall(WALL_SEEN_CM),
-            self.front_distance.see_wall(WALL_SEEN_CM),
-            self.right_distance.see_wall(WALL_SEEN_CM),
-        )
+        left = self.left_distance.see_wall(WALL_SEEN_CM)
+        front = self.front_distance.see_wall(WALL_SEEN_CM)
+        right = self.right_distance.see_wall(WALL_SEEN_CM)
+        if RECORD:
+            print("Left wall:", left, self.left_distance.latest, "cm")
+            print("Front wall:", front, self.front_distance.latest, "cm")
+            print("Right wall:", right, self.right_distance.latest, "cm")
+        return (left, front, right)
 
     def turn_to_heading_pid(self, heading, timeout=5):
         """Turns on the spot to face `heading` using PID. Returns True if it got there."""

@@ -61,7 +61,9 @@ class DistanceSensor:
                 skip -= 1
                 continue
             if status in GOOD_STATUS:
+                self.latest = distance
                 return distance < limit_cm
             if status in NOTHING_THERE_STATUS:
+                self.latest = NO_WALL
                 return False
         return None
