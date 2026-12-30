@@ -4,7 +4,7 @@ from mouse import Mouse
 
 
 def run(robot):
-    # To solve the maze instead:
+    # Place the mouse with its wheels in the middle of the start cell, not its body
     START = (0, 0)  # top left corner of the map, whichever real corner it is
     START_DIRECTION = 90  # facing right: outer walls behind it and on its left
     FINISH = [(2, 1)]

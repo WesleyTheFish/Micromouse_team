@@ -11,6 +11,11 @@ import motor
 
 # --- Motor power/speed ---
 DEFAULT_POWER = 7000
+LEFT_EXTRA_POWER = 550  # the left motor is weaker, so it needs more to drive straight
+
+# --- Recording (for tuning the PIDs) ---
+RECORD = False  # True: print a table of what the PIDs did after every move
+RECORD_EVERY = 0.03  # seconds between rows
 
 # --- Turn Parameters ---
 TURN_MIN = 7000  # lowest power that still turns the mouse
@@ -19,7 +24,7 @@ TURN_TOLERANCE = 2  # degrees, how close is "close enough"
 TURN_MAX_SPEED_STOP = 15  # degrees per second, slow enough to count as stopped
 
 PID_KP = 200  # power per degree left to turn
-PID_KI = 800  # power added each second, per degree left to turn
+PID_KI = 200  # power added each second, per degree left to turn
 PID_KD = 15  # braking power per degree per second
 
 PID_BASE = 5000  # always added, a bit less than it takes to move the mouse
@@ -28,19 +33,20 @@ PID_I_MAX = 4000  # most power I may add
 
 # --- Drive Parameters ---
 DRIVE_KP = 50  # power per mm left to go
-DRIVE_KI = 200  # power added each second, per mm left to go
+DRIVE_KI = 100  # power added each second, per mm left to go
 DRIVE_KD = 8  # braking power per mm per second
 DRIVE_BASE = 5000  # always added, a bit less than it takes to move the mouse
 DRIVE_MAX = 9000  # fastest it's allowed to drive
 DRIVE_I_ZONE = 20  # mm, I only builds up when it is closer than this
 DRIVE_I_MAX = 4000  # most power I may add
-DRIVE_TOLERANCE = 2  # mm, close enough to stop
+DRIVE_TOLERANCE = 3  # mm, close enough to stop
+DRIVE_SPEED_BLEND = 0.5  # smooths the speed, how far to move toward each new one
 DRIVE_MAX_SPEED_STOP = 15  # mm per second, slow enough to count as stopped
 
 # --- Steering Parameters (keeps it straight while driving) ---
 STEER_KP = 400  # power per degree off course
 STEER_KI = 400  # power added each second, per degree off course
-STEER_KD = 20  # damping power per degree per second
+STEER_KD = 40  # damping power per degree per second
 STEER_I_MAX = 1500  # most power I may add
 STEER_MAX = 4000  # most it may add to one wheel and take from the other
 
@@ -50,12 +56,20 @@ CENTER_MAX = 6  # degrees, most it may lean
 CENTER_STOP_MM = 40  # this close to the end it stops leaning, so it ends up straight
 LEFT_CENTER_CM = 5.0  # left reading with the mouse centered
 RIGHT_CENTER_CM = 4.6  # right reading with the mouse centered
+BOTH_WALLS_CM = 12.5  # left + right is about 9.6 between two walls, so more = opening
 
 # --- Front Wall Parameters (stops in the middle of the cell before a wall) ---
-FRONT_CENTER_CM = 5.4  # front reading in the middle of a cell with a wall ahead
+# The mouse turns around its wheels, which are 1.7 cm behind its middle. So the wheels
+# need to stop in the middle of the cell, not the middle of the mouse
+FRONT_CENTER_CM = 3.7  # front reading with the wheels in the middle of the cell
 FRONT_SEEN_CM = 30  # farther than this, ignore the front sensor
 FRONT_MATCH_MM = 25  # two readings must put the wall in the same place, this closely
+FRONT_BLEND = 0.5  # how far to move toward each new reading, 1 = all the way
 FRONT_FIX_MM = 40  # a wall this close to the planned stop just corrects the distance
+
+# --- Heading Fix Parameters (the IMU's heading can slip a few degrees in a turn) ---
+HEADING_FIX = 0.7  # how much of the error to fix after each drive, 1 = all of it
+HEADING_FIX_MM = 100  # only trust it after driving past side walls for this far
 
 # --- Drive geometry ---
 WHEEL_DIAMETER_MM = 31.0  # rolling diameter, from three 17 inch rolls
@@ -63,7 +77,7 @@ COUNTS_PER_WHEEL_REV = 905  # left encoder, measured by hand-turning the wheel
 MM_PER_COUNT = (math.pi * WHEEL_DIAMETER_MM) / COUNTS_PER_WHEEL_REV
 
 # --- Walls Distances ---
-WALL_SEEN_CM = 12  # closer than this counts as a wall of the cell the mouse is in
+WALL_SEEN_CM = 9  # closer than this counts as a wall of the cell the mouse is in
 
 
 class Assembly:
@@ -103,40 +117,80 @@ class Assembly:
             right_i2c, address=0x29, offset_cm=2.1
         )
 
-        # Get the initial heading from the IMU
-        self.heading = self.imu.getHeading()  # Get the initial heading from the IMU
+        self.reset_heading()
+
+        self.rows = []  # what the PIDs did during this move, see record()
 
     def move_forward(self, speed=DEFAULT_POWER, steer=0):
         """Positive steer curves right, negative curves left."""
-        self.motor_right.move_forward(speed + 350 - steer)
-        self.motor_left.move_forward(speed + steer)
+        self.motor_right.move_forward(speed - steer)
+        self.motor_left.move_forward(speed + LEFT_EXTRA_POWER + steer)
 
     def move_backward(self, speed=DEFAULT_POWER, steer=0):
         """Same steer direction as move_forward, so the wheels swap: + and - trade places."""
-        self.motor_right.move_backward(speed + 350 + steer)
-        self.motor_left.move_backward(speed - steer)
+        self.motor_right.move_backward(speed + steer)
+        self.motor_left.move_backward(speed + LEFT_EXTRA_POWER - steer)
 
     def stop_motors(self):
         self.motor_right.stop()
         self.motor_left.stop()
 
+    # --- Recording ---
+
+    def record(self, *numbers):
+        """Saves one row of the table, with the time first. Does nothing if RECORD is off."""
+        now = time.monotonic()
+        if RECORD and (not self.rows or now - self.rows[-1][0] >= RECORD_EVERY):
+            row = [now]
+            row.extend(numbers)
+            self.rows.append(row)
+
+    def print_record(self, columns):
+        """Prints the table, then empties it. Only use it once the mouse has stopped."""
+        if self.rows:
+            print("time," + columns)
+            for row in self.rows:
+                print(",".join([f"{number:.2f}" for number in row]))
+        self.rows = []
+
     # --- What the maze solver (mouse.py) uses ---
 
     def get_walls(self):
         """Looks left, ahead and right. Each is True (wall), False (open) or None (can't tell)."""
-        return (
-            self.left_distance.see_wall(WALL_SEEN_CM),
-            self.front_distance.see_wall(WALL_SEEN_CM),
-            self.right_distance.see_wall(WALL_SEEN_CM),
-        )
+        left = self.left_distance.see_wall(WALL_SEEN_CM)
+        front = self.front_distance.see_wall(WALL_SEEN_CM)
+        right = self.right_distance.see_wall(WALL_SEEN_CM)
+        if RECORD:
+            print("Left wall:", left, self.left_distance.latest, "cm")
+            print("Front wall:", front, self.front_distance.latest, "cm")
+            print("Right wall:", right, self.right_distance.latest, "cm")
+        return (left, front, right)
+
+    def reset_heading(self):
+        """Makes the way the mouse faces now the direction to hold, and returns it.
+        Use this after placing the mouse by hand, with the mouse standing still."""
+        self.heading = self.imu.get_accurate_heading()  # the direction to hold
+        self.heading_fix = 0  # degrees the IMU has slipped since then
+        return self.heading
+
+    def fix_heading(self, drifted_mm, distance_mm):
+        """Corrects the heading after a drive. drifted_mm is how much farther right the
+        mouse ended up than the IMU says it should have. If the heading was right, it's 0."""
+        crooked = math.degrees(math.atan(drifted_mm / distance_mm))
+        self.heading -= crooked * HEADING_FIX  # for the next drive
+        self.heading_fix -= crooked * HEADING_FIX  # for the next turns
+        if RECORD:
+            print(f"Drove {crooked:.1f} degrees crooked, fix is {self.heading_fix:.1f}")
 
     def turn_to_heading_pid(self, heading, timeout=5):
         """Turns on the spot to face `heading` using PID. Returns True if it got there."""
+        heading += self.heading_fix
         self.heading = heading
         start = time.monotonic()
         last_time = start
         last_error = None
         i_power = 0  # power built up by I
+        output = 0
         try:
             while time.monotonic() - start < timeout:
                 time.sleep(0.01)  # the IMU updates 100 times a second
@@ -155,10 +209,12 @@ class Assembly:
                         i_power = 0  # it crossed the target, so start I again
                 last_error = error
                 last_time = now
+                self.record(error, turn_rate, i_power, output)
 
                 if abs(error) < TURN_TOLERANCE:
                     self.stop_motors()  # close enough, let it slow down
                     i_power = 0
+                    output = 0
                     if abs(turn_rate) < TURN_MAX_SPEED_STOP:
                         return True
                     continue
@@ -179,6 +235,7 @@ class Assembly:
             return False  # ran out of time
         finally:
             self.stop_motors()
+            self.print_record("turn_error,turn_rate,i_power,output")
 
     def heading_error(self, heading):
         """Degrees left to turn. Positive = right, negative = left."""
@@ -191,6 +248,15 @@ class Assembly:
         """How many cm the mouse is from the middle. Positive = too far left."""
         left = self.left_distance.get_latest()
         right = self.right_distance.get_latest()
+
+        # At an opening, a sensor can still see the end of a wall that is farther away.
+        # Both can't be walls of this corridor then, so only use the closer one
+        if left + right > BOTH_WALLS_CM:
+            if left > right:
+                left = distance_sensor.NO_WALL
+            else:
+                right = distance_sensor.NO_WALL
+
         too_far_from_left = left - LEFT_CENTER_CM
         too_far_from_right = right - RIGHT_CENTER_CM
         if left < WALL_SEEN_CM and right < WALL_SEEN_CM:
@@ -201,12 +267,19 @@ class Assembly:
             return -too_far_from_left
         return 0  # no walls, so just drive straight
 
+    def sees_side_wall(self):
+        """True if there was a wall on the left or right in the latest readings."""
+        return (
+            self.left_distance.latest < WALL_SEEN_CM
+            or self.right_distance.latest < WALL_SEEN_CM
+        )
+
     def move_forward_distance(self, distance_mm=180, timeout=5):
         """Drives distance_mm down the corridor. Returns True if it got there, or False if
         a wall was in the way. One PID controls the distance and another steers. The side
-        walls tell it which way to lean to get back to the middle."""
+        walls tell it which way to lean to get back to the middle. It holds the heading of
+        the last turn, so use reset_heading() first if you moved the mouse by hand."""
         self.front_distance.get_new()  # throw away the old reading
-        self.heading = self.imu.get_accurate_heading()  # the direction to hold
         self.left_encoder.reset()
         start = time.monotonic()
         last_time = start
@@ -214,22 +287,34 @@ class Assembly:
         target = distance_mm  # mm, where to stop. A wall ahead can change it
         last_wall_at = None  # mm from the start to the wall ahead
 
+        velocity = 0
         i_power = 0  # power built up by I
         last_wheel_mm = 0
         traveled = 0  # mm along the corridor
         last_traveled = 0
-        angle = 0  # degrees turned away from the corridor, positive = right
-        last_angle = 0
+        # degrees turned away from the corridor, positive = right
+        angle = -(self.heading_error(self.heading) or 0)
+        last_angle = angle
+
+        moved_right = 0  # mm it should have moved sideways, from the IMU
+        first_gap = None  # mm, see "Heading check" below
 
         steer_i = 0  # steering power built up by I
         steer = 0
+        output = 0
         try:
             while time.monotonic() - start < timeout:
                 # Sleep a bit so the encoder has time to count, and so we don't hammer the CPU
                 time.sleep(0.01)
 
+                # Read the time together with the wheel, or the speed comes out wrong
+                now = time.monotonic()
+
                 # Only count the part of the driving that goes along the corridor
                 wheel_mm = self.left_encoder.position * MM_PER_COUNT
+                moved_right += (wheel_mm - last_wheel_mm) * math.sin(
+                    math.radians(angle)
+                )
                 traveled += (wheel_mm - last_wheel_mm) * math.cos(math.radians(angle))
                 last_wheel_mm = wheel_mm
 
@@ -244,6 +329,9 @@ class Assembly:
                         and last_wall_at is not None
                         and abs(wall_at - last_wall_at) < FRONT_MATCH_MM
                     ):
+                        # Readings jump around by a few mm, so only move part of the way
+                        # to each new one. Otherwise the mouse chases them back and forth
+                        wall_at = last_wall_at + (wall_at - last_wall_at) * FRONT_BLEND
                         stop_at = max(0, wall_at - FRONT_CENTER_CM * 10)
                         if stop_at < distance_mm + FRONT_FIX_MM:
                             target = stop_at
@@ -252,9 +340,9 @@ class Assembly:
                 error = target - traveled  # mm left to go, negative = went too far
 
                 # How fast it is driving, in mm per second. Positive = forward
-                now = time.monotonic()
                 dt = now - last_time
-                velocity = (traveled - last_traveled) / dt
+                new_velocity = (traveled - last_traveled) / dt
+                velocity += (new_velocity - velocity) * DRIVE_SPEED_BLEND
                 last_traveled = traveled
 
                 # Reset I term if it crossed the target
@@ -264,10 +352,20 @@ class Assembly:
                 last_time = now
 
                 # Centering: lean toward the middle of the corridor
-                lean = self.off_center() * CENTER_KP  # degrees, positive = right
+                off_center = self.off_center()
+                lean = off_center * CENTER_KP  # degrees, positive = right
                 lean = max(-CENTER_MAX, min(CENTER_MAX, lean))
                 if error < CENTER_STOP_MM:
                     lean = 0  # almost there, so straighten up
+
+                # Heading check: driving right should bring the right wall closer by the same
+                # amount, so this gap only changes if the IMU's heading is wrong
+                if self.sees_side_wall():
+                    gap = off_center * 10 + moved_right
+                    gap_at = traveled
+                    if first_gap is None:
+                        first_gap = gap
+                        first_gap_at = traveled
 
                 # Steering PID: positive steer turns right, toward the lean
                 heading_error = self.heading_error(self.heading)
@@ -284,11 +382,30 @@ class Assembly:
                     steer = off_course * STEER_KP + steer_i - (turn_rate * STEER_KD)
                     steer = int(max(-STEER_MAX, min(STEER_MAX, steer)))
 
+                self.record(
+                    error,
+                    velocity,
+                    self.left_distance.latest,
+                    self.right_distance.latest,
+                    off_center,
+                    lean,
+                    angle,
+                    steer,
+                    i_power,
+                    output,
+                )
+
                 # check if it is close enough to the target, and slow enough to count as stopped
                 if abs(error) < DRIVE_TOLERANCE:
                     self.stop_motors()  # close enough, let it slow down
                     i_power = 0
+                    output = 0
                     if abs(velocity) < DRIVE_MAX_SPEED_STOP:
+                        if (
+                            first_gap is not None
+                            and gap_at - first_gap_at > HEADING_FIX_MM
+                        ):
+                            self.fix_heading(first_gap - gap, gap_at - first_gap_at)
                         return target > distance_mm - FRONT_FIX_MM
                     continue
 
@@ -301,8 +418,13 @@ class Assembly:
                 power = int(min(DRIVE_MAX, DRIVE_BASE + abs(output)))
                 if output > 0:
                     self.move_forward(power, steer)
-                else:  # brake, or back up if it went too far
+                elif error > 0:  # too fast, so roll. Reversing here makes it jitter
+                    self.stop_motors()
+                else:  # it went too far, so back up
                     self.move_backward(power, steer)
             return False  # ran out of time
         finally:
             self.stop_motors()
+            self.print_record(
+                "mm_left,speed,left,right,off_center,lean,angle,steer,i_power,output"
+            )

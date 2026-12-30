@@ -20,7 +20,7 @@ What Works
 | Wireless console and upload | Working |
 | Turning to a heading | Working |
 | Driving a set distance, centered between the walls | Working |
-| Stopping for a wall ahead | Mostly working. See [Known Issues](#known-issues) |
+| Stopping for a wall ahead | Working |
 | Maze solver in the simulator | Working |
 | Maze solver on the robot | Working in early tests. Not tested on a full maze yet |
 | Chassis | Newest motor mounts and battery platform not tested yet. See [Chassis](#chassis) |
@@ -55,7 +55,7 @@ Folders
 	 - Purpose: The maze solver and the robot code together. This is what the mouse runs in the maze.
 	 - Copies of `src/pico`: `encoder.py` and `motor.py` are the same. `assembly.py`, `distance_sensor.py` and `imu.py` have more in them here. A fix in one folder needs copying to the other.
 	 - Other modules:
-		 - `assembly.py` — the whole robot: driving, turning and looking for walls. The PID tuning numbers are at the top.
+		 - `assembly.py` — the whole robot: driving, turning and looking for walls. The PID tuning numbers are at the top. See [PID Tuning](#pid-tuning).
 		 - `maze.py` — the mouse's map and flood fill, stored as plain numbers so it fits in the Pico's memory.
 		 - `mouse.py` — decides where to go. It only talks to the hardware through four `Assembly` methods, listed at the top of the file.
 		 - `code.py` — the file the Pico starts. It only has the `DEBUG` switch. `True`: wait for commands from the console. `False`: **drive by itself every time the robot turns on**.
@@ -165,7 +165,8 @@ All three distance sensors use I2C address `0x29`, so each one needs its own pai
 
 ### Whole Robot
 - `robot.turn_to_heading_pid(heading)` turns on the spot to face a compass heading, from 0 to 360 degrees. It returns `True` if it got there.
-- `robot.move_forward_distance(mm)` drives forward, staying centered between the walls. One maze cell is 180 mm. It stops early for a wall ahead. It returns `True` if it got there, or `False` if a wall was in the way or it ran out of time.
+- `robot.reset_heading()` makes the way the mouse faces now the direction it holds. Use it after moving the mouse by hand. The maze solver does this itself when a run starts.
+- `robot.move_forward_distance(mm)` drives forward, staying centered between the walls. It holds the heading of the last turn or `reset_heading()`. One maze cell is 180 mm. It stops early for a wall ahead. It returns `True` if it got there, or `False` if a wall was in the way or it ran out of time.
 - `robot.get_walls()` looks left, ahead and right. Each answer is `True` (wall), `False` (open) or `None` (can't tell).
 - `robot.stop_motors()` stops both motors.
 
@@ -195,7 +196,7 @@ Three VL53L4CX sensors, which measure distance with light: `front_distance`, `le
 Two motors, driven through an L293D motor driver. Speed is a power from 0 to 65535.
 - `robot.motor_left.move_forward(speed)` and `move_backward(speed)` run one motor.
 - `robot.motor_left.stop()` stops it.
-- `robot.move_forward(speed)` and `robot.move_backward(speed)` run both. The right motor always gets 350 more power than the left.
+- `robot.move_forward(speed)` and `robot.move_backward(speed)` run both. The left motor is weaker, so it always gets 550 more power (`LEFT_EXTRA_POWER` in `assembly.py`).
 - At the `READY` prompt the motors stop as soon as a command ends. To see one move, keep the command running: `robot.move_forward(7000); time.sleep(1)`.
 - The same power is weaker on a low battery, so test with a charged one.
 
@@ -205,6 +206,74 @@ They count how far a wheel has turned. **Use the left one.** The right one only 
 - `robot.left_encoder.reset()` sets it back to 0.
 - `robot.left_encoder.get_speed()` is counts per second since the last time you asked.
 - One wheel turn is 905 counts, and the wheel is 31.0 mm across. `MM_PER_COUNT` in `assembly.py` turns counts into mm.
+
+PID Tuning
+----------
+How the mouse was tuned in December 2026, and how to do it again. The first tuning was on a small part of a 3x3 maze, so a full maze may need more. All the numbers are at the top of `src/integrated/assembly.py`, with a comment on each one.
+
+### The PIDs
+A PID turns an error (how far off something is) into motor power:
+- **P** pushes harder the farther off it is.
+- **I** builds up while it stays off, so it can finish the last little bit.
+- **D** pushes back against speed, so it brakes before it gets there.
+
+| What | Error | Numbers |
+| --- | --- | --- |
+| Turning | Degrees left to turn | `PID_...` and `TURN_...` |
+| Driving | mm left to go | `DRIVE_...` |
+| Steering | Degrees off course | `STEER_...` |
+
+Centering isn't a PID of its own. It measures how far the mouse is from the middle of the corridor and gives steering an angle to lean, 3 degrees for each cm (`CENTER_KP`).
+
+### How to Tune
+1. Set `RECORD = True` in `assembly.py` and upload it. The mouse then prints a table after every move.
+2. Put the mouse in the start cell with its **wheels** in the middle, not its body.
+3. Do two or three runs, and save what the console prints. One run isn't enough, because some problems only show up now and then.
+4. Find the cause in the table before changing a number. Most of the problems below weren't caused by the PID numbers.
+5. Change one thing, test it, and commit it if it works. Then do the next one.
+6. Set `RECORD = False` before committing.
+
+Use a charged battery. The same power is weaker on a low one.
+
+**Reading the drive table**
+
+| Column | Meaning |
+| --- | --- |
+| `mm_left` | How far it still has to go. Negative means it went too far |
+| `speed` | mm per second |
+| `left`, `right` | Side wall distances in cm |
+| `off_center` | cm from the middle. Positive means too far left |
+| `lean` | The angle it is trying to drive at, to get back to the middle |
+| `angle` | The angle the IMU says it is at. Positive means right |
+| `steer` | Steering power. Positive turns right |
+| `i_power` | The power I has built up |
+| `output` | Power from the driving PID. Negative means it is going too fast or went too far |
+
+The turn table has `turn_error` (degrees left) and `turn_rate` (degrees per second). `Drove 2.3 degrees crooked, fix is -1.6` comes from the heading fix, number 5 below.
+
+### Problems and Fixes
+In the order we found them.
+
+1. **It steered into the wall at openings.** Where a side wall was missing, the sensor saw the end of a wall farther away and centered on that. Now, if the left and right distances add up to more than `BOTH_WALLS_CM`, it only uses the closer wall.
+
+2. **It was off center after every 90 degree turn.** The mouse turns around its wheels, which are 1.7 cm behind the middle of its body. It was stopping with its body in the middle of the cell. Now it stops with its wheels there (`FRONT_CENTER_CM` 5.4 to 3.7). That took it from about 1.7 cm off center after a turn to 0.2 cm.
+
+3. **It sometimes saw a wall that wasn't there, right at the start.** Real walls of the cell read under 7 cm, but false ones had shown up at 10 to 12 cm. We lowered `WALL_SEEN_CM` from 12 to 9. We never recorded a start that failed, so the exact cause isn't certain, but it hasn't happened since.
+
+4. **It swung back and forth at the end of turns.** I kept building up while the mouse was still swinging toward the target, which pushed it past. We lowered `PID_KI` from 800 to 200. Setting it to 0 didn't work in simulation, because some turns never finished.
+
+5. **It drove crooked after some turns.** The IMU said the turn was right, but the mouse was really pointing up to 12 degrees off. The IMU's heading can slip during a fast turn. Turning off its compass didn't help, so we put that back. Now the side walls check the IMU: after each drive, the mouse compares how far sideways it moved by the walls with how far the IMU says it should have moved. If they don't match, it corrects the heading (`HEADING_FIX`). Drives went from 3.3 degrees crooked on average to 0.7.
+
+6. **It swayed while driving.** The left motor is weaker, but the code was giving extra power to the right one, so steering was always fighting a pull to the left. Now the left motor gets the extra power (`LEFT_EXTRA_POWER`), and `STEER_KD` went from 20 to 40 to calm the swings. The average steering error went from 1.5 degrees to 0.9.
+
+7. **It went too far, backed up, then crept forward.** Front sensor readings jump by a few mm. Each one moved the stopping point, and the mouse chased it. Now each reading only moves the stopping point halfway (`FRONT_BLEND`). We also lowered `DRIVE_KI` from 200 to 100, and raised `DRIVE_TOLERANCE` from 2 to 3 mm.
+
+8. **It jittered at the end of every move.** The motors kept flipping between forward and reverse, because the measured speed was noisy. The code read the wheel, then the front sensor, then the time, so the time didn't match the wheel. Now it reads the time together with the wheel, and smooths the speed (`DRIVE_SPEED_BLEND`). If it is too fast but not there yet, it turns the motors off and rolls instead of reversing.
+
+### What Is Left
+- 180 degree turns still go about 7 degrees too far before coming back, and sometimes up to 17. 90 degree turns go about 3 degrees too far.
+- The IMU can still slip. The heading fix only corrects it after the next drive, so that one drive can end up to 2 cm off center.
+- The mouse can't steer while it rolls to a stop with the motors off. This hasn't been a problem on a normal drive.
 
 Chassis
 -------
@@ -262,7 +331,7 @@ The feet behind the wheels stop the robot tipping backward. They sit about 3 mm 
 
 Known Issues
 ------------
-- When it stops for a wall ahead, the robot sometimes isn't in the center of the last cell.
+- 180 degree turns go a bit too far before coming back, and the IMU sometimes slips in a turn. See [What Is Left](#what-is-left).
 - The maze solver hasn't been tested on a full maze yet.
 - The right encoder only has one working signal.
 - The wireless console only works on Windows.
@@ -270,8 +339,8 @@ Known Issues
 
 Next Steps
 ----------
-1. Stop in the center of the cell every time there is a wall ahead.
-2. Test the maze solver on a full maze.
+1. Test the maze solver on a full maze.
+2. Tune the 180 degree turns so they don't go too far.
 
 Languages
 -----------
