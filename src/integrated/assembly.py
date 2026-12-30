@@ -16,6 +16,7 @@ LEFT_EXTRA_POWER = 550  # the left motor is weaker, so it needs more to drive st
 # --- Recording (for tuning the PIDs) ---
 RECORD = False  # True: print a table of what the PIDs did after every move
 RECORD_EVERY = 0.03  # seconds between rows
+DRIVE_COLUMNS = "mm_left,speed,left,right,off_center,lean,angle,steer,i_power,output"
 
 # --- Turn Parameters ---
 TURN_MIN = 7000  # lowest power that still turns the mouse
@@ -66,6 +67,16 @@ FRONT_SEEN_CM = 30  # farther than this, ignore the front sensor
 FRONT_MATCH_MM = 25  # two readings must put the wall in the same place, this closely
 FRONT_BLEND = 0.5  # how far to move toward each new reading, 1 = all the way
 FRONT_FIX_MM = 40  # a wall this close to the planned stop just corrects the distance
+
+# --- Smooth Turn Parameters (90 degree curves on the final run, without stopping) ---
+# The curve goes from the middle of one cell edge to the middle of the next
+CURVE_MM = 149.4  # how long that is
+CURVE_PUSH_MM = 80  # more = faster curves. Drives as if it had this far left to go
+CURVE_ENTRY_PUSH_MM = 45  # the same, for slowing down just before the curve
+# Front reading with the wheels on the edge of the cell before a wall, plus 1 because the
+# mouse is rolling and the reading is a bit old. Lower = the curves start later
+CURVE_FRONT_CM = 13.0
+HALF_TRACK_MM = 37.5  # from the middle of the mouse to the middle of a wheel's tires
 
 # --- Heading Fix Parameters (the IMU's heading can slip a few degrees in a turn) ---
 HEADING_FIX = 0.7  # how much of the error to fix each time, 1 = all of it
@@ -172,6 +183,7 @@ class Assembly:
         Use this after placing the mouse by hand, with the mouse standing still."""
         self.heading = self.imu.get_accurate_heading()  # the direction to hold
         self.heading_fix = 0  # degrees the IMU has slipped since then
+        self.rolled_past = 0  # mm past the end of the last move, if it kept rolling
         return self.heading
 
     def fix_heading(self, drifted_mm, distance_mm):
@@ -275,11 +287,90 @@ class Assembly:
             or self.right_distance.latest < WALL_SEEN_CM
         )
 
-    def move_forward_distance(self, distance_mm=180):
+    def smooth_turn(self, heading, timeout=3):
+        """Curves 90 degrees to face `heading` without stopping. Returns True if it got there,
+        with the motors still on. Start it at the edge of a cell, with the mouse rolling. It
+        ends at the edge of the next cell."""
+        heading += self.heading_fix
+        turn = (heading - self.heading + 180) % 360 - 180  # 90 = right, -90 = left
+        side = 1 if turn > 0 else -1
+        old_heading = self.heading
+        self.heading = heading
+
+        self.left_encoder.reset()
+        start = time.monotonic()
+        last_time = start
+        last_traveled = self.rolled_past
+        last_off_course = 0
+        velocity = 0
+        turned = 0  # degrees, positive = right
+        rolling = False  # True: leave the motors on at the end
+        try:
+            while time.monotonic() - start < timeout:
+                time.sleep(0.01)
+                now = time.monotonic()
+                wheel_mm = self.left_encoder.position * MM_PER_COUNT
+                heading_error = self.heading_error(old_heading)
+                if heading_error is not None:  # if missed, keep the last angle
+                    turned = -heading_error
+
+                # The left wheel is on the outside of a right turn, so it drives farther than
+                # the middle of the mouse. In a left turn it is on the inside
+                traveled = (
+                    self.rolled_past + wheel_mm - math.radians(turned) * HALF_TRACK_MM
+                )
+                if traveled >= CURVE_MM:
+                    self.rolled_past = traveled - CURVE_MM
+                    rolling = True
+                    return True
+
+                dt = now - last_time
+                new_velocity = (traveled - last_traveled) / dt
+                velocity += (new_velocity - velocity) * DRIVE_SPEED_BLEND
+                last_traveled = traveled
+                last_time = now
+
+                # The angle it should be at by now. It changes slowly at both ends of the
+                # curve, because the motors can't start or stop turning at once
+                part = math.pi * traveled / CURVE_MM
+                goal = side * 45 * (1 - math.cos(part))
+
+                # Steering: follow the curve. Positive steer turns right
+                off_course = goal - turned
+                change = (off_course - last_off_course) / dt
+                last_off_course = off_course
+                steer = off_course * STEER_KP + change * STEER_KD
+                steer = int(max(-STEER_MAX, min(STEER_MAX, steer)))
+
+                output = CURVE_PUSH_MM * DRIVE_KP - velocity * DRIVE_KD
+                power = int(min(DRIVE_MAX, DRIVE_BASE + max(0, output)))
+                self.move_forward(power, steer)
+                self.record(
+                    CURVE_MM - traveled,
+                    velocity,
+                    self.left_distance.latest,
+                    self.right_distance.latest,
+                    0,
+                    goal,
+                    turned,
+                    steer,
+                    0,
+                    output,
+                )
+            return False  # ran out of time
+        finally:
+            if not rolling:
+                self.stop_motors()
+                self.print_record(DRIVE_COLUMNS)
+
+    def move_forward_distance(self, distance_mm=180, keep_rolling=False):
         """Drives distance_mm down the corridor. Returns True if it got there, or False if
         a wall was in the way. One PID controls the distance and another steers. The side
         walls tell it which way to lean to get back to the middle. It holds the heading of
-        the last turn, so use reset_heading() first if you moved the mouse by hand."""
+        the last turn, so use reset_heading() first if you moved the mouse by hand.
+
+        keep_rolling=True ends at the edge of a cell with the motors still on, so call
+        smooth_turn() right after it."""
         self.front_distance.get_new()  # throw away the old reading
         self.left_encoder.reset()
         start = time.monotonic()
@@ -292,8 +383,9 @@ class Assembly:
         velocity = 0
         i_power = 0  # power built up by I
         last_wheel_mm = 0
-        traveled = 0  # mm along the corridor
-        last_traveled = 0
+        traveled = self.rolled_past  # mm along the corridor
+        last_traveled = traveled
+        self.rolled_past = 0
         # degrees turned away from the corridor, positive = right
         angle = -(self.heading_error(self.heading) or 0)
         last_angle = angle
@@ -304,6 +396,9 @@ class Assembly:
         steer_i = 0  # steering power built up by I
         steer = 0
         output = 0
+
+        front_cm_at_stop = CURVE_FRONT_CM if keep_rolling else FRONT_CENTER_CM
+        rolling = False  # True: leave the motors on at the end
         try:
             while time.monotonic() - start < timeout:
                 # Sleep a bit so the encoder has time to count, and so we don't hammer the CPU
@@ -334,7 +429,7 @@ class Assembly:
                         # Readings jump around by a few mm, so only move part of the way
                         # to each new one. Otherwise the mouse chases them back and forth
                         wall_at = last_wall_at + (wall_at - last_wall_at) * FRONT_BLEND
-                        stop_at = max(0, wall_at - FRONT_CENTER_CM * 10)
+                        stop_at = max(0, wall_at - front_cm_at_stop * 10)
                         if stop_at < distance_mm + FRONT_FIX_MM:
                             target = stop_at
                     last_wall_at = wall_at
@@ -402,8 +497,20 @@ class Assembly:
                     output,
                 )
 
+                blocked = target <= distance_mm - FRONT_FIX_MM  # a wall is in the way
+                push = 0  # mm to aim past the target, so it gets there with speed
+                if keep_rolling and not blocked:
+                    push = CURVE_ENTRY_PUSH_MM
+
+                if push > 0 and error <= 0:  # at the start of the curve
+                    if first_gap is not None and gap_at - first_gap_at > HEADING_FIX_MM:
+                        self.fix_heading(first_gap - gap, gap_at - first_gap_at)
+                    self.rolled_past = -error
+                    rolling = True
+                    return True
+
                 # check if it is close enough to the target, and slow enough to count as stopped
-                if abs(error) < DRIVE_TOLERANCE:
+                if push == 0 and abs(error) < DRIVE_TOLERANCE:
                     self.stop_motors()  # close enough, let it slow down
                     i_power = 0
                     output = 0
@@ -413,7 +520,7 @@ class Assembly:
                             and gap_at - first_gap_at > HEADING_FIX_MM
                         ):
                             self.fix_heading(first_gap - gap, gap_at - first_gap_at)
-                        return target > distance_mm - FRONT_FIX_MM
+                        return not blocked
                     continue
 
                 # I: the longer it is stuck near the target, the harder it pushes
@@ -421,7 +528,8 @@ class Assembly:
                     i_power += error * DRIVE_KI * dt
                     i_power = max(-DRIVE_I_MAX, min(DRIVE_I_MAX, i_power))
 
-                output = error * DRIVE_KP + i_power - velocity * DRIVE_KD  # P + I + D
+                # P + I + D
+                output = (error + push) * DRIVE_KP + i_power - velocity * DRIVE_KD
                 power = int(min(DRIVE_MAX, DRIVE_BASE + abs(output)))
                 if output > 0:
                     self.move_forward(power, steer)
@@ -431,7 +539,6 @@ class Assembly:
                     self.move_backward(power, steer)
             return False  # ran out of time
         finally:
-            self.stop_motors()
-            self.print_record(
-                "mm_left,speed,left,right,off_center,lean,angle,steer,i_power,output"
-            )
+            if not rolling:
+                self.stop_motors()
+                self.print_record(DRIVE_COLUMNS)

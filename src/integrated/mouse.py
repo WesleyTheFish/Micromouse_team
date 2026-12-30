@@ -1,11 +1,14 @@
 """Decides where the mouse goes. It has no pins or motors in it.
 
-Everything physical goes through `robot`, which must have these four methods
+Everything physical goes through `robot`, which must have these five methods
 (see Assembly in assembly.py):
     reset_heading()                  -> IMU heading in degrees, once it is steady
     get_walls()                      -> (left, front, right): True, False, or None if unsure
     turn_to_heading_pid(heading)     -> True if it worked
-    move_forward_distance(mm)        -> True if it worked
+    move_forward_distance(mm)        -> True if it worked. With keep_rolling=True it
+                                        doesn't stop at the end
+    smooth_turn(heading)             -> True if it worked. A 90 degree curve that starts
+                                        and ends rolling, at the edge of a cell
 """
 
 from maze import DIRECTION_NAMES, DIRECTIONS, Maze
@@ -88,12 +91,34 @@ class Mouse:
 
     def run_path(self, path):
         """drives a known path without looking for walls. Cells in a straight line are
-        one long drive, so it only stops before a turn and at the end"""
-        for direction, cells in self.find_straights(path):
-            if direction != self.direction and not self.turn(direction):
+        one long drive, and it curves through the corners, so it only stops at the end"""
+        straights = self.find_straights(path)
+        for i in range(len(straights)):
+            direction, cells = straights[i]
+            distance = cells * CELL_MM
+            last = i == len(straights) - 1
+
+            if i == 0:  # standing still, so turn on the spot
+                if direction != self.direction and not self.turn(direction):
+                    return False
+            else:
+                if not self.robot.smooth_turn((self.up_heading + direction) % 360):
+                    print("Smooth turn failed at", self.position)
+                    return False
+                self.direction = direction
+                distance -= CELL_MM / 2  # the curve ended half a cell further
+            if not last:
+                distance -= CELL_MM / 2  # the next curve starts half a cell early
+
+            # Two corners in a row have no straight part between them
+            if distance > 0 and not self.robot.move_forward_distance(
+                distance, keep_rolling=not last
+            ):
+                print("Drive failed at", self.position)
                 return False
-            if not self.move(cells):
-                return False
+            for _ in range(cells):
+                self.position = self.maze.neighbor(self.position, direction)
+        print("Now at", self.position, "facing", DIRECTION_NAMES[self.direction])
         return True
 
     def find_straights(self, path):
@@ -155,12 +180,11 @@ class Mouse:
         self.direction = direction
         return True
 
-    def move(self, cells=1):
-        """drives forward without stopping. The position only changes if the drive worked"""
-        if not self.robot.move_forward_distance(cells * CELL_MM):
+    def move(self):
+        """drives one cell forward. The position only changes if the drive worked"""
+        if not self.robot.move_forward_distance(CELL_MM):
             print("Drive failed at", self.position)
             return False
-        for _ in range(cells):
-            self.position = self.maze.neighbor(self.position, self.direction)
+        self.position = self.maze.neighbor(self.position, self.direction)
         print("Now at", self.position, "facing", DIRECTION_NAMES[self.direction])
         return True

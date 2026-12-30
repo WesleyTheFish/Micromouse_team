@@ -21,6 +21,7 @@ What Works
 | Turning to a heading | Working |
 | Driving a set distance, centered between the walls | Working |
 | Stopping for a wall ahead | Working |
+| Smooth 90 degree turns on the final run | Only tested in simulation. See [Smooth Turns](#smooth-turns) |
 | Maze solver in the simulator | Working |
 | Maze solver on the robot | Working in early tests. Not tested on a full maze yet |
 | Chassis | Newest motor mounts and battery platform not tested yet. See [Chassis](#chassis) |
@@ -57,7 +58,7 @@ Folders
 	 - Other modules:
 		 - `assembly.py` — the whole robot: driving, turning and looking for walls. The PID tuning numbers are at the top. See [PID Tuning](#pid-tuning).
 		 - `maze.py` — the mouse's map and flood fill, stored as plain numbers so it fits in the Pico's memory.
-		 - `mouse.py` — decides where to go. It explores one cell at a time, then drives the best path with each straight part as one move. It only talks to the hardware through four `Assembly` methods, listed at the top of the file.
+		 - `mouse.py` — decides where to go. It explores one cell at a time, then drives the best path without stopping: each straight part is one move, and it curves through the corners. It only talks to the hardware through five `Assembly` methods, listed at the top of the file.
 		 - `code.py` — the file the Pico starts. It only has the `DEBUG` switch. `True`: wait for commands from the console. `False`: **drive by itself every time the robot turns on**.
 		 - `run.py` — what the robot does in one run. Change this file to try things.
 		 - `debug.py` — the console prompt, and loading new code without restarting. You shouldn't need to change it.
@@ -167,6 +168,7 @@ All three distance sensors use I2C address `0x29`, so each one needs its own pai
 - `robot.turn_to_heading_pid(heading)` turns on the spot to face a compass heading, from 0 to 360 degrees. It returns `True` if it got there.
 - `robot.reset_heading()` makes the way the mouse faces now the direction it holds. Use it after moving the mouse by hand. The maze solver does this itself when a run starts.
 - `robot.move_forward_distance(mm)` drives forward, staying centered between the walls. It holds the heading of the last turn or `reset_heading()`. One maze cell is 180 mm, and it can drive several in one go. It stops early for a wall ahead. It returns `True` if it got there, or `False` if a wall was in the way or it ran out of time.
+- `robot.smooth_turn(heading)` curves 90 degrees without stopping, and leaves the motors on. The final run uses it right after `robot.move_forward_distance(mm, keep_rolling=True)`. Don't use it by itself.
 - `robot.get_walls()` looks left, ahead and right. Each answer is `True` (wall), `False` (open) or `None` (can't tell).
 - `robot.stop_motors()` stops both motors.
 
@@ -270,7 +272,19 @@ In the order we found them.
 
 8. **It jittered at the end of every move.** The motors kept flipping between forward and reverse, because the measured speed was noisy. The code read the wheel, then the front sensor, then the time, so the time didn't match the wheel. Now it reads the time together with the wheel, and smooths the speed (`DRIVE_SPEED_BLEND`). If it is too fast but not there yet, it turns the motors off and rolls instead of reversing.
 
+### Smooth Turns
+On the final run, the mouse curves through 90 degree corners instead of stopping to turn. Mapping still stops in every cell. The curve starts in the middle of one cell edge and ends in the middle of the next, so the straight parts before and after it are half a cell shorter. **This has only been tested in simulation**, where the final run took about 20 to 50% less time.
+
+The numbers are under "Smooth Turn Parameters" in `assembly.py`. Set these up on the real mouse:
+1. Put the mouse in a cell with a wall at the far end of the **next** cell. Its wheels go on the line between the two cells, facing the wall.
+2. Run `robot.front_distance.get_latest()` twice, and add 1 to the second answer. Put that in `CURVE_FRONT_CM`.
+3. Do a run. If the mouse ends up too close to the outside wall after a curve, it turned too late, so raise `CURVE_FRONT_CM` a little. If it is too close to the inside, lower it.
+4. For faster curves, raise `CURVE_PUSH_MM`. Raise `CURVE_ENTRY_PUSH_MM` with it, so the mouse doesn't slow down more than it needs to. Start small, because the IMU slips more in fast turns.
+
+With `RECORD = True`, the whole final run is one table, printed at the end. In a curve, `lean` is the angle it should be at, `angle` is the angle it is at, and `mm_left` counts down to the end of the curve.
+
 ### What Is Left
+- With two or more corners in a row there is no straight part between the curves, so the side walls can't correct the heading. If the IMU slips there, the mouse drifts more than when it stops to turn.
 - 180 degree turns still go about 7 degrees too far before coming back, and sometimes up to 17. 90 degree turns go about 3 degrees too far.
 - The IMU can still slip. The heading fix only corrects it after the next drive, or after the first cell of a longer one, so the mouse can get up to 2 cm off center before that.
 - The mouse can't steer while it rolls to a stop with the motors off. This hasn't been a problem on a normal drive.
@@ -333,6 +347,7 @@ Known Issues
 ------------
 - 180 degree turns go a bit too far before coming back, and the IMU sometimes slips in a turn. See [What Is Left](#what-is-left).
 - The maze solver hasn't been tested on a full maze yet.
+- The smooth turns on the final run haven't been tried on the robot. See [Smooth Turns](#smooth-turns).
 - The right encoder only has one working signal.
 - The wireless console only works on Windows.
 - The newest battery platform and motor mounts haven't been tried on the robot. See [Chassis](#chassis).
