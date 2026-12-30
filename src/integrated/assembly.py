@@ -12,6 +12,10 @@ import motor
 # --- Motor power/speed ---
 DEFAULT_POWER = 7000
 
+# --- Recording (for tuning the PIDs) ---
+RECORD = False  # True: print a table of what the PIDs did after every move
+RECORD_EVERY = 0.03  # seconds between rows
+
 # --- Turn Parameters ---
 TURN_MIN = 7000  # lowest power that still turns the mouse
 TURN_MAX = 15000  # fastest it's allowed to turn
@@ -106,6 +110,8 @@ class Assembly:
         # Get the initial heading from the IMU
         self.heading = self.imu.getHeading()  # Get the initial heading from the IMU
 
+        self.rows = []  # what the PIDs did during this move, see record()
+
     def move_forward(self, speed=DEFAULT_POWER, steer=0):
         """Positive steer curves right, negative curves left."""
         self.motor_right.move_forward(speed + 350 - steer)
@@ -119,6 +125,22 @@ class Assembly:
     def stop_motors(self):
         self.motor_right.stop()
         self.motor_left.stop()
+
+    # --- Recording ---
+
+    def record(self, *numbers):
+        """Saves one row of the table, with the time first. Does nothing if RECORD is off."""
+        now = time.monotonic()
+        if RECORD and (not self.rows or now - self.rows[-1][0] >= RECORD_EVERY):
+            self.rows.append((now, *numbers))
+
+    def print_record(self, columns):
+        """Prints the table, then empties it. Only use it once the mouse has stopped."""
+        if self.rows:
+            print("time," + columns)
+            for row in self.rows:
+                print(",".join([f"{number:.2f}" for number in row]))
+        self.rows = []
 
     # --- What the maze solver (mouse.py) uses ---
 
@@ -137,6 +159,7 @@ class Assembly:
         last_time = start
         last_error = None
         i_power = 0  # power built up by I
+        output = 0
         try:
             while time.monotonic() - start < timeout:
                 time.sleep(0.01)  # the IMU updates 100 times a second
@@ -155,10 +178,12 @@ class Assembly:
                         i_power = 0  # it crossed the target, so start I again
                 last_error = error
                 last_time = now
+                self.record(error, turn_rate, i_power, output)
 
                 if abs(error) < TURN_TOLERANCE:
                     self.stop_motors()  # close enough, let it slow down
                     i_power = 0
+                    output = 0
                     if abs(turn_rate) < TURN_MAX_SPEED_STOP:
                         return True
                     continue
@@ -179,6 +204,7 @@ class Assembly:
             return False  # ran out of time
         finally:
             self.stop_motors()
+            self.print_record("turn_error,turn_rate,i_power,output")
 
     def heading_error(self, heading):
         """Degrees left to turn. Positive = right, negative = left."""
@@ -223,6 +249,7 @@ class Assembly:
 
         steer_i = 0  # steering power built up by I
         steer = 0
+        output = 0
         try:
             while time.monotonic() - start < timeout:
                 # Sleep a bit so the encoder has time to count, and so we don't hammer the CPU
@@ -264,7 +291,8 @@ class Assembly:
                 last_time = now
 
                 # Centering: lean toward the middle of the corridor
-                lean = self.off_center() * CENTER_KP  # degrees, positive = right
+                off_center = self.off_center()
+                lean = off_center * CENTER_KP  # degrees, positive = right
                 lean = max(-CENTER_MAX, min(CENTER_MAX, lean))
                 if error < CENTER_STOP_MM:
                     lean = 0  # almost there, so straighten up
@@ -284,10 +312,15 @@ class Assembly:
                     steer = off_course * STEER_KP + steer_i - (turn_rate * STEER_KD)
                     steer = int(max(-STEER_MAX, min(STEER_MAX, steer)))
 
+                self.record(
+                    error, velocity, off_center, lean, angle, steer, i_power, output
+                )
+
                 # check if it is close enough to the target, and slow enough to count as stopped
                 if abs(error) < DRIVE_TOLERANCE:
                     self.stop_motors()  # close enough, let it slow down
                     i_power = 0
+                    output = 0
                     if abs(velocity) < DRIVE_MAX_SPEED_STOP:
                         return target > distance_mm - FRONT_FIX_MM
                     continue
@@ -306,3 +339,6 @@ class Assembly:
             return False  # ran out of time
         finally:
             self.stop_motors()
+            self.print_record(
+                "mm_left,speed,off_center,lean,angle,steer,i_power,output"
+            )
