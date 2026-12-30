@@ -33,13 +33,13 @@ PID_I_MAX = 4000  # most power I may add
 
 # --- Drive Parameters ---
 DRIVE_KP = 50  # power per mm left to go
-DRIVE_KI = 200  # power added each second, per mm left to go
+DRIVE_KI = 100  # power added each second, per mm left to go
 DRIVE_KD = 8  # braking power per mm per second
 DRIVE_BASE = 5000  # always added, a bit less than it takes to move the mouse
 DRIVE_MAX = 9000  # fastest it's allowed to drive
 DRIVE_I_ZONE = 20  # mm, I only builds up when it is closer than this
 DRIVE_I_MAX = 4000  # most power I may add
-DRIVE_TOLERANCE = 2  # mm, close enough to stop
+DRIVE_TOLERANCE = 3  # mm, close enough to stop
 DRIVE_MAX_SPEED_STOP = 15  # mm per second, slow enough to count as stopped
 
 # --- Steering Parameters (keeps it straight while driving) ---
@@ -63,6 +63,7 @@ BOTH_WALLS_CM = 12.5  # left + right is about 9.6 between two walls, so more = o
 FRONT_CENTER_CM = 3.7  # front reading with the wheels in the middle of the cell
 FRONT_SEEN_CM = 30  # farther than this, ignore the front sensor
 FRONT_MATCH_MM = 25  # two readings must put the wall in the same place, this closely
+FRONT_BLEND = 0.5  # how far to move toward each new reading, 1 = all the way
 FRONT_FIX_MM = 40  # a wall this close to the planned stop just corrects the distance
 
 # --- Heading Fix Parameters (the IMU's heading can slip a few degrees in a turn) ---
@@ -323,6 +324,9 @@ class Assembly:
                         and last_wall_at is not None
                         and abs(wall_at - last_wall_at) < FRONT_MATCH_MM
                     ):
+                        # Readings jump around by a few mm, so only move part of the way
+                        # to each new one. Otherwise the mouse chases them back and forth
+                        wall_at = last_wall_at + (wall_at - last_wall_at) * FRONT_BLEND
                         stop_at = max(0, wall_at - FRONT_CENTER_CM * 10)
                         if stop_at < distance_mm + FRONT_FIX_MM:
                             target = stop_at
