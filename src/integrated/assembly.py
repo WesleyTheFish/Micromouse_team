@@ -23,7 +23,7 @@ TURN_TOLERANCE = 2  # degrees, how close is "close enough"
 TURN_MAX_SPEED_STOP = 15  # degrees per second, slow enough to count as stopped
 
 PID_KP = 200  # power per degree left to turn
-PID_KI = 800  # power added each second, per degree left to turn
+PID_KI = 200  # power added each second, per degree left to turn
 PID_KD = 15  # braking power per degree per second
 
 PID_BASE = 5000  # always added, a bit less than it takes to move the mouse
