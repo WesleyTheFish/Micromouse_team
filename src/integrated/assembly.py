@@ -68,8 +68,9 @@ FRONT_BLEND = 0.5  # how far to move toward each new reading, 1 = all the way
 FRONT_FIX_MM = 40  # a wall this close to the planned stop just corrects the distance
 
 # --- Heading Fix Parameters (the IMU's heading can slip a few degrees in a turn) ---
-HEADING_FIX = 0.7  # how much of the error to fix after each drive, 1 = all of it
+HEADING_FIX = 0.7  # how much of the error to fix each time, 1 = all of it
 HEADING_FIX_MM = 100  # only trust it after driving past side walls for this far
+HEADING_FIX_EVERY_MM = 180  # on a drive of more than one cell, also fix it this often
 
 # --- Drive geometry ---
 WHEEL_DIAMETER_MM = 31.0  # rolling diameter, from three 17 inch rolls
@@ -174,10 +175,10 @@ class Assembly:
         return self.heading
 
     def fix_heading(self, drifted_mm, distance_mm):
-        """Corrects the heading after a drive. drifted_mm is how much farther right the
+        """Corrects the heading from the side walls. drifted_mm is how much farther right the
         mouse ended up than the IMU says it should have. If the heading was right, it's 0."""
         crooked = math.degrees(math.atan(drifted_mm / distance_mm))
-        self.heading -= crooked * HEADING_FIX  # for the next drive
+        self.heading -= crooked * HEADING_FIX  # for driving
         self.heading_fix -= crooked * HEADING_FIX  # for the next turns
         if RECORD:
             print(f"Drove {crooked:.1f} degrees crooked, fix is {self.heading_fix:.1f}")
@@ -274,7 +275,7 @@ class Assembly:
             or self.right_distance.latest < WALL_SEEN_CM
         )
 
-    def move_forward_distance(self, distance_mm=180, timeout=5):
+    def move_forward_distance(self, distance_mm=180):
         """Drives distance_mm down the corridor. Returns True if it got there, or False if
         a wall was in the way. One PID controls the distance and another steers. The side
         walls tell it which way to lean to get back to the middle. It holds the heading of
@@ -282,6 +283,7 @@ class Assembly:
         self.front_distance.get_new()  # throw away the old reading
         self.left_encoder.reset()
         start = time.monotonic()
+        timeout = 4 + distance_mm / 180  # seconds, so 5 for one cell
         last_time = start
         last_error = distance_mm
         target = distance_mm  # mm, where to stop. A wall ahead can change it
@@ -366,6 +368,11 @@ class Assembly:
                     if first_gap is None:
                         first_gap = gap
                         first_gap_at = traveled
+                    elif gap_at - first_gap_at > HEADING_FIX_EVERY_MM:
+                        # A long drive can't wait until the end to fix a wrong heading
+                        self.fix_heading(first_gap - gap, gap_at - first_gap_at)
+                        first_gap = gap
+                        first_gap_at = gap_at
 
                 # Steering PID: positive steer turns right, toward the lean
                 heading_error = self.heading_error(self.heading)

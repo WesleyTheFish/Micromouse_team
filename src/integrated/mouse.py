@@ -87,16 +87,27 @@ class Mouse:
         return path
 
     def run_path(self, path):
-        """drives a known path without stopping to look for walls"""
+        """drives a known path without looking for walls. Cells in a straight line are
+        one long drive, so it only stops before a turn and at the end"""
+        for direction, cells in self.find_straights(path):
+            if direction != self.direction and not self.turn(direction):
+                return False
+            if not self.move(cells):
+                return False
+        return True
+
+    def find_straights(self, path):
+        """turns a path into a list of [direction, number of cells to drive]"""
+        straights = []
         for i in range(len(path) - 1):
             for direction in DIRECTIONS:
                 if self.maze.neighbor(path[i], direction) == path[i + 1]:
                     break
-            if direction != self.direction and not self.turn(direction):
-                return False
-            if not self.move():
-                return False
-        return True
+            if straights and straights[-1][0] == direction:
+                straights[-1][1] += 1  # same way as the last cell, so make it longer
+            else:
+                straights.append([direction, 1])
+        return straights
 
     def smooth_path(self, path):
         """cuts out loops, and stops at the first finish cell"""
@@ -144,11 +155,12 @@ class Mouse:
         self.direction = direction
         return True
 
-    def move(self):
-        """drives one cell forward. The position only changes if the drive worked"""
-        if not self.robot.move_forward_distance(CELL_MM):
+    def move(self, cells=1):
+        """drives forward without stopping. The position only changes if the drive worked"""
+        if not self.robot.move_forward_distance(cells * CELL_MM):
             print("Drive failed at", self.position)
             return False
-        self.position = self.maze.neighbor(self.position, self.direction)
+        for _ in range(cells):
+            self.position = self.maze.neighbor(self.position, self.direction)
         print("Now at", self.position, "facing", DIRECTION_NAMES[self.direction])
         return True

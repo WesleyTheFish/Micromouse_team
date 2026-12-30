@@ -57,7 +57,7 @@ Folders
 	 - Other modules:
 		 - `assembly.py` — the whole robot: driving, turning and looking for walls. The PID tuning numbers are at the top. See [PID Tuning](#pid-tuning).
 		 - `maze.py` — the mouse's map and flood fill, stored as plain numbers so it fits in the Pico's memory.
-		 - `mouse.py` — decides where to go. It only talks to the hardware through four `Assembly` methods, listed at the top of the file.
+		 - `mouse.py` — decides where to go. It explores one cell at a time, then drives the best path with each straight part as one move. It only talks to the hardware through four `Assembly` methods, listed at the top of the file.
 		 - `code.py` — the file the Pico starts. It only has the `DEBUG` switch. `True`: wait for commands from the console. `False`: **drive by itself every time the robot turns on**.
 		 - `run.py` — what the robot does in one run. Change this file to try things.
 		 - `debug.py` — the console prompt, and loading new code without restarting. You shouldn't need to change it.
@@ -166,7 +166,7 @@ All three distance sensors use I2C address `0x29`, so each one needs its own pai
 ### Whole Robot
 - `robot.turn_to_heading_pid(heading)` turns on the spot to face a compass heading, from 0 to 360 degrees. It returns `True` if it got there.
 - `robot.reset_heading()` makes the way the mouse faces now the direction it holds. Use it after moving the mouse by hand. The maze solver does this itself when a run starts.
-- `robot.move_forward_distance(mm)` drives forward, staying centered between the walls. It holds the heading of the last turn or `reset_heading()`. One maze cell is 180 mm. It stops early for a wall ahead. It returns `True` if it got there, or `False` if a wall was in the way or it ran out of time.
+- `robot.move_forward_distance(mm)` drives forward, staying centered between the walls. It holds the heading of the last turn or `reset_heading()`. One maze cell is 180 mm, and it can drive several in one go. It stops early for a wall ahead. It returns `True` if it got there, or `False` if a wall was in the way or it ran out of time.
 - `robot.get_walls()` looks left, ahead and right. Each answer is `True` (wall), `False` (open) or `None` (can't tell).
 - `robot.stop_motors()` stops both motors.
 
@@ -262,7 +262,7 @@ In the order we found them.
 
 4. **It swung back and forth at the end of turns.** I kept building up while the mouse was still swinging toward the target, which pushed it past. We lowered `PID_KI` from 800 to 200. Setting it to 0 didn't work in simulation, because some turns never finished.
 
-5. **It drove crooked after some turns.** The IMU said the turn was right, but the mouse was really pointing up to 12 degrees off. The IMU's heading can slip during a fast turn. Turning off its compass didn't help, so we put that back. Now the side walls check the IMU: after each drive, the mouse compares how far sideways it moved by the walls with how far the IMU says it should have moved. If they don't match, it corrects the heading (`HEADING_FIX`). Drives went from 3.3 degrees crooked on average to 0.7.
+5. **It drove crooked after some turns.** The IMU said the turn was right, but the mouse was really pointing up to 12 degrees off. The IMU's heading can slip during a fast turn. Turning off its compass didn't help, so we put that back. Now the side walls check the IMU: after each drive, the mouse compares how far sideways it moved by the walls with how far the IMU says it should have moved. If they don't match, it corrects the heading (`HEADING_FIX`). On drives longer than one cell, it also does this every 180 mm along the way (`HEADING_FIX_EVERY_MM`). Drives went from 3.3 degrees crooked on average to 0.7.
 
 6. **It swayed while driving.** The left motor is weaker, but the code was giving extra power to the right one, so steering was always fighting a pull to the left. Now the left motor gets the extra power (`LEFT_EXTRA_POWER`), and `STEER_KD` went from 20 to 40 to calm the swings. The average steering error went from 1.5 degrees to 0.9.
 
@@ -272,7 +272,7 @@ In the order we found them.
 
 ### What Is Left
 - 180 degree turns still go about 7 degrees too far before coming back, and sometimes up to 17. 90 degree turns go about 3 degrees too far.
-- The IMU can still slip. The heading fix only corrects it after the next drive, so that one drive can end up to 2 cm off center.
+- The IMU can still slip. The heading fix only corrects it after the next drive, or after the first cell of a longer one, so the mouse can get up to 2 cm off center before that.
 - The mouse can't steer while it rolls to a stop with the motors off. This hasn't been a problem on a normal drive.
 
 Chassis
