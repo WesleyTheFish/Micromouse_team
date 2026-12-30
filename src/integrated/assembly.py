@@ -40,6 +40,7 @@ DRIVE_MAX = 9000  # fastest it's allowed to drive
 DRIVE_I_ZONE = 20  # mm, I only builds up when it is closer than this
 DRIVE_I_MAX = 4000  # most power I may add
 DRIVE_TOLERANCE = 3  # mm, close enough to stop
+DRIVE_SPEED_BLEND = 0.5  # smooths the speed, how far to move toward each new one
 DRIVE_MAX_SPEED_STOP = 15  # mm per second, slow enough to count as stopped
 
 # --- Steering Parameters (keeps it straight while driving) ---
@@ -286,6 +287,7 @@ class Assembly:
         target = distance_mm  # mm, where to stop. A wall ahead can change it
         last_wall_at = None  # mm from the start to the wall ahead
 
+        velocity = 0
         i_power = 0  # power built up by I
         last_wheel_mm = 0
         traveled = 0  # mm along the corridor
@@ -304,6 +306,9 @@ class Assembly:
             while time.monotonic() - start < timeout:
                 # Sleep a bit so the encoder has time to count, and so we don't hammer the CPU
                 time.sleep(0.01)
+
+                # Read the time together with the wheel, or the speed comes out wrong
+                now = time.monotonic()
 
                 # Only count the part of the driving that goes along the corridor
                 wheel_mm = self.left_encoder.position * MM_PER_COUNT
@@ -335,9 +340,9 @@ class Assembly:
                 error = target - traveled  # mm left to go, negative = went too far
 
                 # How fast it is driving, in mm per second. Positive = forward
-                now = time.monotonic()
                 dt = now - last_time
-                velocity = (traveled - last_traveled) / dt
+                new_velocity = (traveled - last_traveled) / dt
+                velocity += (new_velocity - velocity) * DRIVE_SPEED_BLEND
                 last_traveled = traveled
 
                 # Reset I term if it crossed the target
@@ -413,7 +418,9 @@ class Assembly:
                 power = int(min(DRIVE_MAX, DRIVE_BASE + abs(output)))
                 if output > 0:
                     self.move_forward(power, steer)
-                else:  # brake, or back up if it went too far
+                elif error > 0:  # too fast, so roll. Reversing here makes it jitter
+                    self.stop_motors()
+                else:  # it went too far, so back up
                     self.move_backward(power, steer)
             return False  # ran out of time
         finally:
