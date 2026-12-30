@@ -41,7 +41,7 @@ def start_robot(after_load=False):
         from run import run
 
         return {"robot": Assembly(), "run": run, "time": time}
-    except Exception as error:
+    except Exception as error:  # noqa: BLE001 - show any mistake, don't quit
         if after_load and ("in use" in str(error) or isinstance(error, MemoryError)):
             restart(error)  # only a restart frees everything
         show(error)
@@ -54,12 +54,12 @@ def do_command(command, names):
         try:
             result = eval(command, names)
         except SyntaxError:  # not a value, so something like x = 5
-            result = exec(command, names)
+            result = exec(command, names)  # noqa: S102 - running typed code is the point
         if result is not None:
             print(result)
     except KeyboardInterrupt:
         print("Stopped with Ctrl+C")
-    except Exception as error:
+    except Exception as error:  # noqa: BLE001 - show any mistake, don't quit
         show(error)
     finally:
         names["robot"].stop_motors()
@@ -136,7 +136,7 @@ def load_new_files(names):
             if name.endswith(".py") and name not in ("code.py", "debug.py"):
                 sys.modules.pop(name[:-3], None)
         gc.collect()
-    except Exception as error:
+    except Exception as error:  # noqa: BLE001 - a restart fixes any of them
         restart(error)
     supervisor.runtime.autoreload = True
     return start_robot(after_load=True)
