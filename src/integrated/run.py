@@ -7,8 +7,11 @@ def run(robot):
     # To solve the maze instead:
     START = (0, 0)  # top left corner of the map, whichever real corner it is
     START_DIRECTION = 90  # facing right: outer walls behind it and on its left
-    FINISH = [(7, 7), (8, 7), (7, 8), (8, 8)]
-    MAZE_SIZE = 16
+    FINISH = [(2, 1)]
+    MAZE_SIZE = 3
+
+    # FINISH = [(7, 7), (8, 7), (7, 8), (8, 8)]
+    # MAZE_SIZE = 16
 
     # Create a Mouse object
     mouse = Mouse(robot, START, START_DIRECTION, FINISH, MAZE_SIZE)
