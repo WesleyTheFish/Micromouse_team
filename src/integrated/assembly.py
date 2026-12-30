@@ -57,7 +57,9 @@ RIGHT_CENTER_CM = 4.6  # right reading with the mouse centered
 BOTH_WALLS_CM = 12.5  # left + right is about 9.6 between two walls, so more = opening
 
 # --- Front Wall Parameters (stops in the middle of the cell before a wall) ---
-FRONT_CENTER_CM = 5.4  # front reading in the middle of a cell with a wall ahead
+# The mouse turns around its wheels, which are 1.7 cm behind its middle. So the wheels
+# need to stop in the middle of the cell, not the middle of the mouse
+FRONT_CENTER_CM = 3.7  # front reading with the wheels in the middle of the cell
 FRONT_SEEN_CM = 30  # farther than this, ignore the front sensor
 FRONT_MATCH_MM = 25  # two readings must put the wall in the same place, this closely
 FRONT_FIX_MM = 40  # a wall this close to the planned stop just corrects the distance
