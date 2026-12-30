@@ -169,6 +169,7 @@ All three distance sensors use I2C address `0x29`, so each one needs its own pai
 - `robot.move_forward_distance(mm)` drives forward, staying centered between the walls. It holds the heading of the last turn or `reset_heading()`. One maze cell is 180 mm. It stops early for a wall ahead. It returns `True` if it got there, or `False` if a wall was in the way or it ran out of time.
 - `robot.get_walls()` looks left, ahead and right. Each answer is `True` (wall), `False` (open) or `None` (can't tell).
 - `robot.stop_motors()` stops both motors.
+- To tune the PIDs, set `RECORD = True` at the top of `assembly.py`. After every move it prints a table of what the PIDs did.
 
 ### IMU
 A BNO055. It tells the robot which way it is facing.
@@ -196,7 +197,7 @@ Three VL53L4CX sensors, which measure distance with light: `front_distance`, `le
 Two motors, driven through an L293D motor driver. Speed is a power from 0 to 65535.
 - `robot.motor_left.move_forward(speed)` and `move_backward(speed)` run one motor.
 - `robot.motor_left.stop()` stops it.
-- `robot.move_forward(speed)` and `robot.move_backward(speed)` run both. The right motor always gets 350 more power than the left.
+- `robot.move_forward(speed)` and `robot.move_backward(speed)` run both. The left motor is weaker, so it always gets 550 more power (`LEFT_EXTRA_POWER` in `assembly.py`).
 - At the `READY` prompt the motors stop as soon as a command ends. To see one move, keep the command running: `robot.move_forward(7000); time.sleep(1)`.
 - The same power is weaker on a low battery, so test with a charged one.
 
