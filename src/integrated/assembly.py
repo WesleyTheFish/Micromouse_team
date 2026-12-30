@@ -54,6 +54,7 @@ CENTER_MAX = 6  # degrees, most it may lean
 CENTER_STOP_MM = 40  # this close to the end it stops leaning, so it ends up straight
 LEFT_CENTER_CM = 5.0  # left reading with the mouse centered
 RIGHT_CENTER_CM = 4.6  # right reading with the mouse centered
+BOTH_WALLS_CM = 12.5  # left + right is about 9.6 between two walls, so more = opening
 
 # --- Front Wall Parameters (stops in the middle of the cell before a wall) ---
 FRONT_CENTER_CM = 5.4  # front reading in the middle of a cell with a wall ahead
@@ -219,6 +220,15 @@ class Assembly:
         """How many cm the mouse is from the middle. Positive = too far left."""
         left = self.left_distance.get_latest()
         right = self.right_distance.get_latest()
+
+        # At an opening, a sensor can still see the end of a wall that is farther away.
+        # Both can't be walls of this corridor then, so only use the closer one
+        if left + right > BOTH_WALLS_CM:
+            if left > right:
+                left = distance_sensor.NO_WALL
+            else:
+                right = distance_sensor.NO_WALL
+
         too_far_from_left = left - LEFT_CENTER_CM
         too_far_from_right = right - RIGHT_CENTER_CM
         if left < WALL_SEEN_CM and right < WALL_SEEN_CM:
@@ -315,7 +325,16 @@ class Assembly:
                     steer = int(max(-STEER_MAX, min(STEER_MAX, steer)))
 
                 self.record(
-                    error, velocity, off_center, lean, angle, steer, i_power, output
+                    error,
+                    velocity,
+                    self.left_distance.latest,
+                    self.right_distance.latest,
+                    off_center,
+                    lean,
+                    angle,
+                    steer,
+                    i_power,
+                    output,
                 )
 
                 # check if it is close enough to the target, and slow enough to count as stopped
@@ -342,5 +361,5 @@ class Assembly:
         finally:
             self.stop_motors()
             self.print_record(
-                "mm_left,speed,off_center,lean,angle,steer,i_power,output"
+                "mm_left,speed,left,right,off_center,lean,angle,steer,i_power,output"
             )
