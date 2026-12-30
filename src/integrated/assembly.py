@@ -11,6 +11,7 @@ import motor
 
 # --- Motor power/speed ---
 DEFAULT_POWER = 7000
+LEFT_EXTRA_POWER = 550  # the left motor is weaker, so it needs more to drive straight
 
 # --- Recording (for tuning the PIDs) ---
 RECORD = False  # True: print a table of what the PIDs did after every move
@@ -44,7 +45,7 @@ DRIVE_MAX_SPEED_STOP = 15  # mm per second, slow enough to count as stopped
 # --- Steering Parameters (keeps it straight while driving) ---
 STEER_KP = 400  # power per degree off course
 STEER_KI = 400  # power added each second, per degree off course
-STEER_KD = 20  # damping power per degree per second
+STEER_KD = 40  # damping power per degree per second
 STEER_I_MAX = 1500  # most power I may add
 STEER_MAX = 4000  # most it may add to one wheel and take from the other
 
@@ -120,13 +121,13 @@ class Assembly:
 
     def move_forward(self, speed=DEFAULT_POWER, steer=0):
         """Positive steer curves right, negative curves left."""
-        self.motor_right.move_forward(speed + 350 - steer)
-        self.motor_left.move_forward(speed + steer)
+        self.motor_right.move_forward(speed - steer)
+        self.motor_left.move_forward(speed + LEFT_EXTRA_POWER + steer)
 
     def move_backward(self, speed=DEFAULT_POWER, steer=0):
         """Same steer direction as move_forward, so the wheels swap: + and - trade places."""
-        self.motor_right.move_backward(speed + 350 + steer)
-        self.motor_left.move_backward(speed - steer)
+        self.motor_right.move_backward(speed + steer)
+        self.motor_left.move_backward(speed + LEFT_EXTRA_POWER - steer)
 
     def stop_motors(self):
         self.motor_right.stop()
