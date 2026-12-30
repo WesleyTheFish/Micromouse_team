@@ -64,6 +64,10 @@ FRONT_SEEN_CM = 30  # farther than this, ignore the front sensor
 FRONT_MATCH_MM = 25  # two readings must put the wall in the same place, this closely
 FRONT_FIX_MM = 40  # a wall this close to the planned stop just corrects the distance
 
+# --- Heading Fix Parameters (the IMU's heading can slip a few degrees in a turn) ---
+HEADING_FIX = 0.7  # how much of the error to fix after each drive, 1 = all of it
+HEADING_FIX_MM = 100  # only trust it after driving past side walls for this far
+
 # --- Drive geometry ---
 WHEEL_DIAMETER_MM = 31.0  # rolling diameter, from three 17 inch rolls
 COUNTS_PER_WHEEL_REV = 905  # left encoder, measured by hand-turning the wheel
@@ -110,8 +114,7 @@ class Assembly:
             right_i2c, address=0x29, offset_cm=2.1
         )
 
-        # Get the initial heading from the IMU
-        self.heading = self.imu.getHeading()  # Get the initial heading from the IMU
+        self.reset_heading()
 
         self.rows = []  # what the PIDs did during this move, see record()
 
@@ -160,8 +163,25 @@ class Assembly:
             print("Right wall:", right, self.right_distance.latest, "cm")
         return (left, front, right)
 
+    def reset_heading(self):
+        """Makes the way the mouse faces now the direction to hold, and returns it.
+        Use this after placing the mouse by hand, with the mouse standing still."""
+        self.heading = self.imu.get_accurate_heading()  # the direction to hold
+        self.heading_fix = 0  # degrees the IMU has slipped since then
+        return self.heading
+
+    def fix_heading(self, drifted_mm, distance_mm):
+        """Corrects the heading after a drive. drifted_mm is how much farther right the
+        mouse ended up than the IMU says it should have. If the heading was right, it's 0."""
+        crooked = math.degrees(math.atan(drifted_mm / distance_mm))
+        self.heading -= crooked * HEADING_FIX  # for the next drive
+        self.heading_fix -= crooked * HEADING_FIX  # for the next turns
+        if RECORD:
+            print(f"Drove {crooked:.1f} degrees crooked, fix is {self.heading_fix:.1f}")
+
     def turn_to_heading_pid(self, heading, timeout=5):
         """Turns on the spot to face `heading` using PID. Returns True if it got there."""
+        heading += self.heading_fix
         self.heading = heading
         start = time.monotonic()
         last_time = start
@@ -244,12 +264,19 @@ class Assembly:
             return -too_far_from_left
         return 0  # no walls, so just drive straight
 
+    def sees_side_wall(self):
+        """True if there was a wall on the left or right in the latest readings."""
+        return (
+            self.left_distance.latest < WALL_SEEN_CM
+            or self.right_distance.latest < WALL_SEEN_CM
+        )
+
     def move_forward_distance(self, distance_mm=180, timeout=5):
         """Drives distance_mm down the corridor. Returns True if it got there, or False if
         a wall was in the way. One PID controls the distance and another steers. The side
-        walls tell it which way to lean to get back to the middle."""
+        walls tell it which way to lean to get back to the middle. It holds the heading of
+        the last turn, so use reset_heading() first if you moved the mouse by hand."""
         self.front_distance.get_new()  # throw away the old reading
-        self.heading = self.imu.get_accurate_heading()  # the direction to hold
         self.left_encoder.reset()
         start = time.monotonic()
         last_time = start
@@ -261,8 +288,12 @@ class Assembly:
         last_wheel_mm = 0
         traveled = 0  # mm along the corridor
         last_traveled = 0
-        angle = 0  # degrees turned away from the corridor, positive = right
-        last_angle = 0
+        # degrees turned away from the corridor, positive = right
+        angle = -(self.heading_error(self.heading) or 0)
+        last_angle = angle
+
+        moved_right = 0  # mm it should have moved sideways, from the IMU
+        first_gap = None  # mm, see "Heading check" below
 
         steer_i = 0  # steering power built up by I
         steer = 0
@@ -274,6 +305,9 @@ class Assembly:
 
                 # Only count the part of the driving that goes along the corridor
                 wheel_mm = self.left_encoder.position * MM_PER_COUNT
+                moved_right += (wheel_mm - last_wheel_mm) * math.sin(
+                    math.radians(angle)
+                )
                 traveled += (wheel_mm - last_wheel_mm) * math.cos(math.radians(angle))
                 last_wheel_mm = wheel_mm
 
@@ -314,6 +348,15 @@ class Assembly:
                 if error < CENTER_STOP_MM:
                     lean = 0  # almost there, so straighten up
 
+                # Heading check: driving right should bring the right wall closer by the same
+                # amount, so this gap only changes if the IMU's heading is wrong
+                if self.sees_side_wall():
+                    gap = off_center * 10 + moved_right
+                    gap_at = traveled
+                    if first_gap is None:
+                        first_gap = gap
+                        first_gap_at = traveled
+
                 # Steering PID: positive steer turns right, toward the lean
                 heading_error = self.heading_error(self.heading)
                 if heading_error is not None:  # if missed, keep the last steer
@@ -348,6 +391,11 @@ class Assembly:
                     i_power = 0
                     output = 0
                     if abs(velocity) < DRIVE_MAX_SPEED_STOP:
+                        if (
+                            first_gap is not None
+                            and gap_at - first_gap_at > HEADING_FIX_MM
+                        ):
+                            self.fix_heading(first_gap - gap, gap_at - first_gap_at)
                         return target > distance_mm - FRONT_FIX_MM
                     continue
 

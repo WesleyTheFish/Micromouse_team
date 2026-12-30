@@ -165,7 +165,8 @@ All three distance sensors use I2C address `0x29`, so each one needs its own pai
 
 ### Whole Robot
 - `robot.turn_to_heading_pid(heading)` turns on the spot to face a compass heading, from 0 to 360 degrees. It returns `True` if it got there.
-- `robot.move_forward_distance(mm)` drives forward, staying centered between the walls. One maze cell is 180 mm. It stops early for a wall ahead. It returns `True` if it got there, or `False` if a wall was in the way or it ran out of time.
+- `robot.reset_heading()` makes the way the mouse faces now the direction it holds. Use it after moving the mouse by hand. The maze solver does this itself when a run starts.
+- `robot.move_forward_distance(mm)` drives forward, staying centered between the walls. It holds the heading of the last turn or `reset_heading()`. One maze cell is 180 mm. It stops early for a wall ahead. It returns `True` if it got there, or `False` if a wall was in the way or it ran out of time.
 - `robot.get_walls()` looks left, ahead and right. Each answer is `True` (wall), `False` (open) or `None` (can't tell).
 - `robot.stop_motors()` stops both motors.
 

@@ -2,7 +2,7 @@
 
 Everything physical goes through `robot`, which must have these four methods
 (see Assembly in assembly.py):
-    imu.get_accurate_heading()       -> compass heading in degrees, once it is steady
+    reset_heading()                  -> IMU heading in degrees, once it is steady
     get_walls()                      -> (left, front, right): True, False, or None if unsure
     turn_to_heading_pid(heading)     -> True if it worked
     move_forward_distance(mm)        -> True if it worked
@@ -27,7 +27,7 @@ class Mouse:
         self.restarts = 0
 
         # The IMU's 0 is not the maze's "up", so work out what the IMU reads for "up"
-        self.up_heading = (robot.imu.get_accurate_heading() - direction) % 360
+        self.up_heading = (robot.reset_heading() - direction) % 360
 
     def solve_maze(self):
         """explores to the finish and back. Returns the shorter path, or None if it got stuck"""
