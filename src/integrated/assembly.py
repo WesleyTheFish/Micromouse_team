@@ -132,7 +132,9 @@ class Assembly:
         """Saves one row of the table, with the time first. Does nothing if RECORD is off."""
         now = time.monotonic()
         if RECORD and (not self.rows or now - self.rows[-1][0] >= RECORD_EVERY):
-            self.rows.append((now, *numbers))
+            row = [now]
+            row.extend(numbers)
+            self.rows.append(row)
 
     def print_record(self, columns):
         """Prints the table, then empties it. Only use it once the mouse has stopped."""
