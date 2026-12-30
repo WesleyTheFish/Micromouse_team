@@ -2,9 +2,9 @@
 
 Everything physical goes through `robot`, which must have these four methods
 (see Assembly in assembly.py):
-    wait_for_heading()               -> compass heading in degrees, once it is steady
+    imu.get_accurate_heading()       -> compass heading in degrees, once it is steady
     get_walls()                      -> (left, front, right): True, False, or None if unsure
-    turn_to_heading(heading)         -> True if it worked
+    turn_to_heading_pid(heading)     -> True if it worked
     move_forward_distance(mm)        -> True if it worked
 """
 
@@ -38,6 +38,7 @@ class Mouse:
         if path_back is None:
             return None
 
+        # takes the 2 paths the mouse took and finds the shortest option to get from start to finish
         path_back.reverse()  # now it also runs from start to finish
         path_there = self.smooth_path(path_there)
         path_back = self.smooth_path(path_back)
@@ -137,7 +138,7 @@ class Mouse:
 
     def turn(self, direction):
         """turns to face a map direction"""
-        if not self.robot.turn_to_heading((self.up_heading + direction) % 360):
+        if not self.robot.turn_to_heading_pid((self.up_heading + direction) % 360):
             print("Turn failed at", self.position)
             return False
         self.direction = direction

@@ -45,8 +45,11 @@ class IMU:
         while time.monotonic() - start < timeout:
             time.sleep(0.5)
             heading = self.getHeading()
-            if heading is not None and last is not None:
-                if abs((heading - last + 180) % 360 - 180) < 1:
-                    return heading
+            if (
+                heading is not None
+                and last is not None
+                and abs((heading - last + 180) % 360 - 180) < 1
+            ):
+                return heading
             last = heading
         raise RuntimeError("The IMU heading isn't steady")

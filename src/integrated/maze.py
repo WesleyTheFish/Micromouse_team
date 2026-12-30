@@ -100,7 +100,7 @@ class Maze:
                 elif self.weight(cell) == self.unreachable:
                     middle += " ? "
                 else:
-                    middle += "{:3d}".format(self.weight(cell))
+                    middle += f"{self.weight(cell):3d}"
             print(top + "+")
             print(middle + "|")
         print("+---" * self.size + "+")

@@ -37,6 +37,26 @@ DRIVE_I_MAX = 4000  # most power I may add
 DRIVE_TOLERANCE = 2  # mm, close enough to stop
 DRIVE_MAX_SPEED_STOP = 15  # mm per second, slow enough to count as stopped
 
+# --- Steering Parameters (keeps it straight while driving) ---
+STEER_KP = 400  # power per degree off course
+STEER_KI = 400  # power added each second, per degree off course
+STEER_KD = 20  # damping power per degree per second
+STEER_I_MAX = 1500  # most power I may add
+STEER_MAX = 4000  # most it may add to one wheel and take from the other
+
+# --- Centering Parameters (keeps it in the middle of the corridor) ---
+CENTER_KP = 3  # degrees to lean toward the middle, per cm off center
+CENTER_MAX = 6  # degrees, most it may lean
+CENTER_STOP_MM = 40  # this close to the end it stops leaning, so it ends up straight
+LEFT_CENTER_CM = 5.0  # left reading with the mouse centered
+RIGHT_CENTER_CM = 4.6  # right reading with the mouse centered
+
+# --- Front Wall Parameters (stops in the middle of the cell before a wall) ---
+FRONT_CENTER_CM = 5.4  # front reading in the middle of a cell with a wall ahead
+FRONT_SEEN_CM = 30  # farther than this, ignore the front sensor
+FRONT_MATCH_MM = 25  # two readings must put the wall in the same place, this closely
+FRONT_FIX_MM = 40  # a wall this close to the planned stop just corrects the distance
+
 # --- Drive geometry ---
 WHEEL_DIAMETER_MM = 31.0  # rolling diameter, from three 17 inch rolls
 COUNTS_PER_WHEEL_REV = 905  # left encoder, measured by hand-turning the wheel
@@ -112,7 +132,7 @@ class Assembly:
 
     def turn_to_heading_pid(self, heading, timeout=5):
         """Turns on the spot to face `heading` using PID. Returns True if it got there."""
-        self.heading = heading  # the drive after this turn holds this heading
+        self.heading = heading
         start = time.monotonic()
         last_time = start
         last_error = None
@@ -167,26 +187,75 @@ class Assembly:
             return None
         return (heading - current + 180) % 360 - 180
 
-    def move_forward_distance(self, distance_mm, timeout=5):
-        """Drives distance_mm using PID on the left encoder. Returns True if it got there.
-        It doesn't steer yet, and it doesn't look for walls."""
+    def off_center(self):
+        """How many cm the mouse is from the middle. Positive = too far left."""
+        left = self.left_distance.get_latest()
+        right = self.right_distance.get_latest()
+        too_far_from_left = left - LEFT_CENTER_CM
+        too_far_from_right = right - RIGHT_CENTER_CM
+        if left < WALL_SEEN_CM and right < WALL_SEEN_CM:
+            return (too_far_from_right - too_far_from_left) / 2
+        if right < WALL_SEEN_CM:
+            return too_far_from_right
+        if left < WALL_SEEN_CM:
+            return -too_far_from_left
+        return 0  # no walls, so just drive straight
+
+    def move_forward_distance(self, distance_mm=180, timeout=5):
+        """Drives distance_mm down the corridor. Returns True if it got there, or False if
+        a wall was in the way. One PID controls the distance and another steers. The side
+        walls tell it which way to lean to get back to the middle."""
+        self.front_distance.get_new()  # throw away the old reading
+        self.heading = self.imu.get_accurate_heading()  # the direction to hold
         self.left_encoder.reset()
         start = time.monotonic()
         last_time = start
         last_error = distance_mm
+        target = distance_mm  # mm, where to stop. A wall ahead can change it
+        last_wall_at = None  # mm from the start to the wall ahead
+
         i_power = 0  # power built up by I
+        last_wheel_mm = 0
+        traveled = 0  # mm along the corridor
+        last_traveled = 0
+        angle = 0  # degrees turned away from the corridor, positive = right
+        last_angle = 0
+
+        steer_i = 0  # steering power built up by I
+        steer = 0
         try:
             while time.monotonic() - start < timeout:
                 # Sleep a bit so the encoder has time to count, and so we don't hammer the CPU
                 time.sleep(0.01)
 
-                traveled = self.left_encoder.position * MM_PER_COUNT  # mm so far
-                error = distance_mm - traveled  # mm left to go, negative = went too far
+                # Only count the part of the driving that goes along the corridor
+                wheel_mm = self.left_encoder.position * MM_PER_COUNT
+                traveled += (wheel_mm - last_wheel_mm) * math.cos(math.radians(angle))
+                last_wheel_mm = wheel_mm
+
+                # Front wall: stop in the middle of the cell before it.
+                # A real wall stays in the same place while the mouse drives toward it
+                front_cm = self.front_distance.get_new()
+                if front_cm is not None:
+                    wall_at = traveled + front_cm * 10
+                    target = distance_mm
+                    if (
+                        front_cm < FRONT_SEEN_CM
+                        and last_wall_at is not None
+                        and abs(wall_at - last_wall_at) < FRONT_MATCH_MM
+                    ):
+                        stop_at = max(0, wall_at - FRONT_CENTER_CM * 10)
+                        if stop_at < distance_mm + FRONT_FIX_MM:
+                            target = stop_at
+                    last_wall_at = wall_at
+
+                error = target - traveled  # mm left to go, negative = went too far
 
                 # How fast it is driving, in mm per second. Positive = forward
                 now = time.monotonic()
                 dt = now - last_time
-                velocity = (last_error - error) / dt
+                velocity = (traveled - last_traveled) / dt
+                last_traveled = traveled
 
                 # Reset I term if it crossed the target
                 if error * last_error < 0:
@@ -194,12 +263,33 @@ class Assembly:
                 last_error = error
                 last_time = now
 
+                # Centering: lean toward the middle of the corridor
+                lean = self.off_center() * CENTER_KP  # degrees, positive = right
+                lean = max(-CENTER_MAX, min(CENTER_MAX, lean))
+                if error < CENTER_STOP_MM:
+                    lean = 0  # almost there, so straighten up
+
+                # Steering PID: positive steer turns right, toward the lean
+                heading_error = self.heading_error(self.heading)
+                if heading_error is not None:  # if missed, keep the last steer
+                    angle = -heading_error
+                    turn_rate = (angle - last_angle) / dt
+                    last_angle = angle
+                    off_course = lean - angle
+
+                    steer_i += off_course * STEER_KI * dt
+                    steer_i = max(-STEER_I_MAX, min(STEER_I_MAX, steer_i))
+
+                    # Calculate steering correction using PID formula
+                    steer = off_course * STEER_KP + steer_i - (turn_rate * STEER_KD)
+                    steer = int(max(-STEER_MAX, min(STEER_MAX, steer)))
+
                 # check if it is close enough to the target, and slow enough to count as stopped
                 if abs(error) < DRIVE_TOLERANCE:
                     self.stop_motors()  # close enough, let it slow down
                     i_power = 0
                     if abs(velocity) < DRIVE_MAX_SPEED_STOP:
-                        return True
+                        return target > distance_mm - FRONT_FIX_MM
                     continue
 
                 # I: the longer it is stuck near the target, the harder it pushes
@@ -210,9 +300,9 @@ class Assembly:
                 output = error * DRIVE_KP + i_power - velocity * DRIVE_KD  # P + I + D
                 power = int(min(DRIVE_MAX, DRIVE_BASE + abs(output)))
                 if output > 0:
-                    self.move_forward(power)
+                    self.move_forward(power, steer)
                 else:  # brake, or back up if it went too far
-                    self.move_backward(power)
+                    self.move_backward(power, steer)
             return False  # ran out of time
         finally:
             self.stop_motors()

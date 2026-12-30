@@ -4,6 +4,7 @@ import vl53l4cx  # type: ignore
 
 # What the sensor says about each measurement
 GOOD_STATUS = (8, 9)  # a real distance (8 = very close)
+NO_WALL = 999  # cm, used when the sensor doesn't see a wall
 NOTHING_THERE_STATUS = (4, 5, 7)  # too little light came back, so nothing is near
 
 
@@ -14,17 +15,38 @@ class DistanceSensor:
         self.sensor.distance_mode = 1
         self.sensor.timing_budget = 50
         self.sensor.start_ranging()
+        self.latest = NO_WALL  # newest distance in cm
 
-    def get_distance(self):
-        if self.sensor.data_ready:
-            data = self.sensor.distance  # in cm
-            self.sensor.clear_interrupt()
-            # print(f"Distance sensor: {data}")
-            return max(0, data - self.offset_cm)
-        return -1
+    def get_new(self):
+        """Returns each measurement only once. The sensor finishes one about every 50 ms.
+
+        Returns the distance in cm, NO_WALL (999) if it doesn't see a wall it can trust,
+        or None if the sensor hasn't finished a new measurement since the last call.
+        Use this when an old measurement would give a wrong answer, like for the wall
+        ahead, which gets closer as the mouse drives."""
+        if not self.sensor.data_ready:
+            return None
+        status = self.sensor.range_status & 0x1F
+        distance = max(0, self.sensor.distance - self.offset_cm)
+        self.sensor.clear_interrupt()
+        return distance if status in GOOD_STATUS else NO_WALL
+
+    def get_latest(self):
+        """Always returns a distance, by repeating the last one until there is a new one.
+
+        Returns the distance in cm, or NO_WALL (999) if it doesn't see a wall it can trust.
+        Use this when a slightly old measurement is fine, like for the side walls, which
+        stay about the same distance away as the mouse drives."""
+        distance = self.get_new()
+        if distance is not None:
+            self.latest = distance
+        return self.latest
 
     def see_wall(self, limit_cm, timeout=0.5):
-        """True if something is closer than limit_cm, False if not, None if it can't tell."""
+        """Checks for a wall while the mouse is standing still.
+
+        Waits for a fresh measurement, which takes up to `timeout` seconds. Returns True if
+        something is closer than limit_cm, False if not, or None if it can't tell."""
         # The waiting measurement may be from before the mouse moved, and the next one
         # may have started while it was moving, so throw both away
         skip = 2

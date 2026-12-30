@@ -19,9 +19,10 @@ What Works
 | Motors, left encoder, IMU and distance sensors | Working |
 | Wireless console and upload | Working |
 | Turning to a heading | Working |
-| Driving a set distance | In progress. It doesn't steer yet |
+| Driving a set distance, centered between the walls | Working |
+| Stopping for a wall ahead | Mostly working. See [Known Issues](#known-issues) |
 | Maze solver in the simulator | Working |
-| Maze solver on the robot | Not ready. See [Known Issues](#known-issues) |
+| Maze solver on the robot | Working in early tests. Not tested on a full maze yet |
 | Chassis | Newest motor mounts and battery platform not tested yet. See [Chassis](#chassis) |
 
 Folders
@@ -164,7 +165,7 @@ All three distance sensors use I2C address `0x29`, so each one needs its own pai
 
 ### Whole Robot
 - `robot.turn_to_heading_pid(heading)` turns on the spot to face a compass heading, from 0 to 360 degrees. It returns `True` if it got there.
-- `robot.move_forward_distance(mm)` drives forward. One maze cell is 180 mm. It returns `True` if it got there.
+- `robot.move_forward_distance(mm)` drives forward, staying centered between the walls. One maze cell is 180 mm. It stops early for a wall ahead. It returns `True` if it got there, or `False` if a wall was in the way or it ran out of time.
 - `robot.get_walls()` looks left, ahead and right. Each answer is `True` (wall), `False` (open) or `None` (can't tell).
 - `robot.stop_motors()` stops both motors.
 
@@ -185,7 +186,7 @@ The other readings are on `robot.imu.sensor`:
 
 ### ToF Sensors
 Three VL53L4CX sensors, which measure distance with light: `front_distance`, `left_distance` and `right_distance`.
-- `robot.front_distance.get_distance()` is the distance in cm. It returns `-1` if there is no new measurement yet, so ask again. A new one takes about 50 ms.
+- `robot.front_distance.get_latest()` is the distance in cm, or `999` if it doesn't see a wall. Run it twice, because the first answer can be from before you moved the mouse.
 - `robot.front_distance.see_wall(12)` is `True` if something is closer than 12 cm, `False` if not, and `None` if it can't tell.
 - `offset_cm` in `assembly.py` corrects each sensor, because they read a little too far.
 - They are in short mode, which reaches about 136 cm.
@@ -261,18 +262,16 @@ The feet behind the wheels stop the robot tipping backward. They sit about 3 mm 
 
 Known Issues
 ------------
-- `move_forward_distance` doesn't steer yet, so the robot can curve.
-- The maze solver can't run on the robot yet. `mouse.py` calls `turn_to_heading`, but `assembly.py` names it `turn_to_heading_pid`.
+- When it stops for a wall ahead, the robot sometimes isn't in the center of the last cell.
+- The maze solver hasn't been tested on a full maze yet.
 - The right encoder only has one working signal.
 - The wireless console only works on Windows.
 - The newest battery platform and motor mounts haven't been tried on the robot. See [Chassis](#chassis).
 
 Next Steps
 ----------
-1. Drive straight by holding a heading.
-2. Stay centered between the walls.
-3. Use the front sensor to stop at the right distance from a wall.
-4. Run the maze solver on the robot.
+1. Stop in the center of the cell every time there is a wall ahead.
+2. Test the maze solver on a full maze.
 
 Languages
 -----------
