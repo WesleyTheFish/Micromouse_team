@@ -1,9 +1,13 @@
 """What the robot does in one run. Change this file to try things."""
 
+from assembly import Assembly
 from mouse import Mouse
 
+# Made once, when this file loads. Its pins can't be set up twice, so keep it out of run()
+robot = Assembly()
 
-def run(robot):
+
+def run():
     # Place the mouse with its wheels in the middle of the start cell, not its body
     START = (0, 0)  # top left corner of the map, whichever real corner it is
     START_DIRECTION = 90  # facing right: outer walls behind it and on its left

@@ -61,7 +61,7 @@ Folders
 		 - `maze.py` — the mouse's map and flood fill, stored as plain numbers so it fits in the Pico's memory.
 		 - `mouse.py` — decides where to go. It only talks to the hardware through four `Assembly` methods, listed at the top of the file.
 		 - `code.py` — the file the Pico starts. It only has the `DEBUG` switch. `True`: wait for commands from the console. `False`: **drive by itself every time the robot turns on**.
-		 - `run.py` — what the robot does in one run. Change this file to try things.
+		 - `run.py` — makes the robot, and says what it does in one run. Change this file to try things.
 		 - `debug.py` — the console prompt, and loading new code without restarting. You shouldn't need to change it.
 	 - Copy it to the Pico: `./transfer.sh /d integrated`. It uses the libraries in `src/pico/lib`, so the Pico needs one plain `./transfer.sh /d` first.
 
