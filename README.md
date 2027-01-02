@@ -204,7 +204,6 @@ Two motors, driven through an L293D motor driver. Speed is a power from 0 to 655
 They count how far a wheel has turned. **Use the left one.** The right one only has one working signal.
 - `robot.left_encoder.position` is the count since the last reset. It goes up when driving forward.
 - `robot.left_encoder.reset()` sets it back to 0.
-- `robot.left_encoder.get_speed()` is counts per second since the last time you asked.
 - One wheel turn is 905 counts, and the wheel is 31.0 mm across. `MM_PER_COUNT` in `assembly.py` turns counts into mm.
 
 PID Tuning

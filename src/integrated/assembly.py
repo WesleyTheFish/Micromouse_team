@@ -18,7 +18,6 @@ RECORD = False  # True: print a table of what the PIDs did after every move
 RECORD_EVERY = 0.03  # seconds between rows
 
 # --- Turn Parameters ---
-TURN_MIN = 7000  # lowest power that still turns the mouse
 TURN_MAX = 15000  # fastest it's allowed to turn
 TURN_TOLERANCE = 2  # degrees, how close is "close enough"
 TURN_MAX_SPEED_STOP = 15  # degrees per second, slow enough to count as stopped
