@@ -8,6 +8,7 @@ import distance_sensor
 import encoder
 import imu
 import motor
+from pid import PID
 
 # --- Motor power/speed ---
 DEFAULT_POWER = 7000
@@ -188,7 +189,7 @@ class Assembly:
         start = time.monotonic()
         last_time = start
         last_error = None
-        i_power = 0  # power built up by I
+        pid = PID(PID_KP, PID_KI, PID_KD, PID_I_MAX, PID_I_ZONE)
         output = 0
         try:
             while time.monotonic() - start < timeout:
@@ -204,26 +205,19 @@ class Assembly:
                     turn_rate = 0
                 else:
                     turn_rate = ((last_error - error + 180) % 360 - 180) / dt
-                    if error * last_error < 0:
-                        i_power = 0  # it crossed the target, so start I again
                 last_error = error
                 last_time = now
-                self.record(error, turn_rate, i_power, output)
+                self.record(error, turn_rate, pid.i_power, output)
 
                 if abs(error) < TURN_TOLERANCE:
                     self.stop_motors()  # close enough, let it slow down
-                    i_power = 0
+                    pid.reset()
                     output = 0
                     if abs(turn_rate) < TURN_MAX_SPEED_STOP:
                         return True
                     continue
 
-                # I: the longer it is stuck near the target, the harder it pushes
-                if abs(error) < PID_I_ZONE:
-                    i_power += error * PID_KI * dt
-                    i_power = max(-PID_I_MAX, min(PID_I_MAX, i_power))
-
-                output = error * PID_KP + i_power - turn_rate * PID_KD  # P + I + D
+                output = pid.update(error, turn_rate, dt)
                 power = int(min(TURN_MAX, PID_BASE + abs(output)))
                 if output > 0:  # turn right
                     self.motor_right.move_backward(power)
@@ -282,12 +276,13 @@ class Assembly:
         self.left_encoder.reset()
         start = time.monotonic()
         last_time = start
-        last_error = distance_mm
         target = distance_mm  # mm, where to stop. A wall ahead can change it
         last_wall_at = None  # mm from the start to the wall ahead
 
+        drive_pid = PID(DRIVE_KP, DRIVE_KI, DRIVE_KD, DRIVE_I_MAX, DRIVE_I_ZONE)
+        steer_pid = PID(STEER_KP, STEER_KI, STEER_KD, STEER_I_MAX)
+
         velocity = 0
-        i_power = 0  # power built up by I
         last_wheel_mm = 0
         traveled = 0  # mm along the corridor
         last_traveled = 0
@@ -298,7 +293,6 @@ class Assembly:
         moved_right = 0  # mm it should have moved sideways, from the IMU
         first_gap = None  # mm, see "Heading check" below
 
-        steer_i = 0  # steering power built up by I
         steer = 0
         output = 0
         try:
@@ -343,11 +337,6 @@ class Assembly:
                 new_velocity = (traveled - last_traveled) / dt
                 velocity += (new_velocity - velocity) * DRIVE_SPEED_BLEND
                 last_traveled = traveled
-
-                # Reset I term if it crossed the target
-                if error * last_error < 0:
-                    i_power = 0  # it crossed the target, so start I again
-                last_error = error
                 last_time = now
 
                 # Centering: lean toward the middle of the corridor
@@ -372,13 +361,7 @@ class Assembly:
                     angle = -heading_error
                     turn_rate = (angle - last_angle) / dt
                     last_angle = angle
-                    off_course = lean - angle
-
-                    steer_i += off_course * STEER_KI * dt
-                    steer_i = max(-STEER_I_MAX, min(STEER_I_MAX, steer_i))
-
-                    # Calculate steering correction using PID formula
-                    steer = off_course * STEER_KP + steer_i - (turn_rate * STEER_KD)
+                    steer = steer_pid.update(lean - angle, turn_rate, dt)
                     steer = int(max(-STEER_MAX, min(STEER_MAX, steer)))
 
                 self.record(
@@ -390,14 +373,14 @@ class Assembly:
                     lean,
                     angle,
                     steer,
-                    i_power,
+                    drive_pid.i_power,
                     output,
                 )
 
                 # check if it is close enough to the target, and slow enough to count as stopped
                 if abs(error) < DRIVE_TOLERANCE:
                     self.stop_motors()  # close enough, let it slow down
-                    i_power = 0
+                    drive_pid.reset()
                     output = 0
                     if abs(velocity) < DRIVE_MAX_SPEED_STOP:
                         if (
@@ -408,12 +391,7 @@ class Assembly:
                         return target > distance_mm - FRONT_FIX_MM
                     continue
 
-                # I: the longer it is stuck near the target, the harder it pushes
-                if abs(error) < DRIVE_I_ZONE:
-                    i_power += error * DRIVE_KI * dt
-                    i_power = max(-DRIVE_I_MAX, min(DRIVE_I_MAX, i_power))
-
-                output = error * DRIVE_KP + i_power - velocity * DRIVE_KD  # P + I + D
+                output = drive_pid.update(error, velocity, dt)
                 power = int(min(DRIVE_MAX, DRIVE_BASE + abs(output)))
                 if output > 0:
                     self.move_forward(power, steer)

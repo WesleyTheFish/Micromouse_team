@@ -56,6 +56,7 @@ Folders
 	 - Copies of `src/pico`: `encoder.py` and `motor.py` are the same. `assembly.py`, `distance_sensor.py` and `imu.py` have more in them here. A fix in one folder needs copying to the other.
 	 - Other modules:
 		 - `assembly.py` — the whole robot: driving, turning and looking for walls. The PID tuning numbers are at the top. See [PID Tuning](#pid-tuning).
+		 - `pid.py` — the PID math. Turning, driving and steering all use it.
 		 - `maze.py` — the mouse's map and flood fill, stored as plain numbers so it fits in the Pico's memory.
 		 - `mouse.py` — decides where to go. It only talks to the hardware through four `Assembly` methods, listed at the top of the file.
 		 - `code.py` — the file the Pico starts. It only has the `DEBUG` switch. `True`: wait for commands from the console. `False`: **drive by itself every time the robot turns on**.
@@ -211,7 +212,7 @@ PID Tuning
 How the mouse was tuned in December 2026, and how to do it again. The first tuning was on a small part of a 3x3 maze, so a full maze may need more. All the numbers are at the top of `src/integrated/assembly.py`, with a comment on each one.
 
 ### The PIDs
-A PID turns an error (how far off something is) into motor power:
+A PID turns an error (how far off something is) into motor power. The math is in `pid.py`:
 - **P** pushes harder the farther off it is.
 - **I** builds up while it stays off, so it can finish the last little bit.
 - **D** pushes back against speed, so it brakes before it gets there.
