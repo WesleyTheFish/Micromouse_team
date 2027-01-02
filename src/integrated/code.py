@@ -7,7 +7,6 @@ if DEBUG:
 
     debug.start()
 else:
-    from assembly import Assembly
     from run import run
 
-    run(Assembly())
+    run()

@@ -31,16 +31,15 @@ def start():
         elif command == LOAD_KEY:
             names = load_new_files(names)
         elif names is not None:
-            do_command(command or "run(robot)", names)
+            do_command(command or "run()", names)
 
 
 def start_robot(after_load=False):
     """Returns the names you can use at the prompt, or None if the files have a mistake."""
     try:
-        from assembly import Assembly
-        from run import run
+        from run import robot, run  # run.py makes the robot
 
-        return {"robot": Assembly(), "run": run, "time": time}
+        return {"robot": robot, "run": run, "time": time}
     except Exception as error:  # noqa: BLE001 - show any mistake, don't quit
         if after_load and ("in use" in str(error) or isinstance(error, MemoryError)):
             restart(error)  # only a restart frees everything
