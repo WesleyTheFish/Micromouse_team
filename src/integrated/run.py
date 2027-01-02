@@ -7,8 +7,8 @@ def run(robot):
     # Place the mouse with its wheels in the middle of the start cell, not its body
     START = (0, 0)  # top left corner of the map, whichever real corner it is
     START_DIRECTION = 90  # facing right: outer walls behind it and on its left
-    FINISH = [(2, 1)]
-    MAZE_SIZE = 3
+    FINISH = [(2, 0)]
+    MAZE_SIZE = 5
 
     # FINISH = [(7, 7), (8, 7), (7, 8), (8, 8)]
     # MAZE_SIZE = 16
