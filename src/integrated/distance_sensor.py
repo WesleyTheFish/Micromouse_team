@@ -5,6 +5,7 @@ import vl53l4cx  # type: ignore
 # What the sensor says about each measurement
 GOOD_STATUS = (8, 9)  # a real distance (8 = very close)
 NO_WALL = 999  # cm, used when the sensor doesn't see a wall
+WALL_SEEN_CM = 9  # closer than this counts as a wall of the cell the mouse is in
 NOTHING_THERE_STATUS = (4, 5, 7)  # too little light came back, so nothing is near
 
 

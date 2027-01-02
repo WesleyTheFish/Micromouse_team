@@ -55,7 +55,8 @@ Folders
 	 - Purpose: The maze solver and the robot code together. This is what the mouse runs in the maze.
 	 - Copies of `src/pico`: the files for each part started as copies, but the ones here do more. If you fix something in one folder, check whether the other needs it too.
 	 - Other modules:
-		 - `assembly.py` — the whole robot: driving, turning and looking for walls. The PID tuning numbers are at the top. See [PID Tuning](#pid-tuning).
+		 - `assembly.py` — the whole robot: turning, looking for walls, and starting each drive. The turning numbers are at the top. See [PID Tuning](#pid-tuning).
+		 - `forward_move.py` — drives forward down the corridor, with one small function per job. The driving, steering and centering numbers are at the top.
 		 - `pid.py` — the PID math. Turning, driving and steering all use it.
 		 - `maze.py` — the mouse's map and flood fill, stored as plain numbers so it fits in the Pico's memory.
 		 - `mouse.py` — decides where to go. It only talks to the hardware through four `Assembly` methods, listed at the top of the file.
@@ -210,7 +211,7 @@ They count how far a wheel has turned. **Use the left one.** The right one only 
 
 PID Tuning
 ----------
-How the mouse was tuned in December 2026, and how to do it again. The first tuning was on a small part of a 3x3 maze, so a full maze may need more. All the numbers are at the top of `src/integrated/assembly.py`, with a comment on each one.
+How the mouse was tuned in December 2026, and how to do it again. The first tuning was on a small part of a 3x3 maze, so a full maze may need more. The numbers for turning are at the top of `src/integrated/assembly.py`, and the ones for driving, steering and centering are at the top of `forward_move.py`. `WALL_SEEN_CM` is in `distance_sensor.py`. Each one has a comment.
 
 ### The PIDs
 A PID turns an error (how far off something is) into motor power. The math is in `pid.py`:
