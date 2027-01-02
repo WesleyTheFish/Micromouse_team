@@ -23,7 +23,7 @@ What Works
 | Stopping for a wall ahead | Working |
 | Maze solver in the simulator | Working |
 | Maze solver on the robot | Working in early tests. Not tested on a full maze yet |
-| Chassis | Newest motor mounts and battery platform not tested yet. See [Chassis](#chassis) |
+| Chassis | Working. See [Chassis](#chassis) |
 
 Folders
 -------
@@ -279,7 +279,7 @@ Chassis
 -------
 The motors, battery and wheels are held by 3D-printed parts that bolt to the v2 circuit board. The STEP files are in `hardware/chassis/step/`. They open in most CAD programs, and in slicers such as Bambu Studio.
 
-**Not tested yet:** the current `battery_platform` and motor mounts haven't been tried on the robot. The platform has springs that press on the backs of the three distance sensors to stop them wiggling. Where the sensors sit was estimated from a photo, so [check the gaps](#check-the-sensor-gaps) before printing it.
+The current parts are on the robot and work well. The battery platform has springs that press on the backs of the three distance sensors to stop them wiggling.
 
 ### Printed Parts
 Print in PLA, without supports.
@@ -289,10 +289,10 @@ Print in PLA, without supports.
 | `battery_platform.step` | 1 | 3 | 25% | 0.20 mm | Upside down, flat deck on the bed |
 | `motor_mount_right.step` and `motor_mount_left.step` | 1 of each | 4 | 60% | 0.20 mm | Upside down, the face that touches the board on the bed |
 | `front_skid.step` | 1 | 4 | 40% | 0.20 mm | On its side |
-| `wheel_A_3.15mm_bore.step` or `wheel_B_3.25mm_bore.step` | 2 of one kind | 4 | 40% | 0.16 mm | Spoked outer face on the bed, hub up |
+| `wheel_B_3.25mm_bore.step` | 2 | 4 | 40% | 0.16 mm | Spoked outer face on the bed, hub up |
 | `motor_spacer_3.8mm.step` or `motor_spacer_4.0mm.step` | 2 of one kind | 4 | 100% | 0.20 mm | Flat |
 
-- **Wheels:** use the tightest bore that goes onto the motor shaft with firm finger pressure.
+- **Wheels:** wheel B, with the bigger 3.25 mm bore, fits our motors best. If it is loose on yours, try `wheel_A_3.15mm_bore.step`, which is tighter. It prints the same way.
 - **Motor spacers:** use the thickest pair that still lets the motor mounts sit flat on the board.
 - `micromouse_assembly.step` is the whole robot, for checking fits in CAD. The board, motors, battery, screws and O-rings in it are simplified, so don't measure from them.
 
@@ -309,14 +309,14 @@ Print in PLA, without supports.
 The screws cut their own threads in the plastic, so you don't need nuts. Don't drill the board's holes bigger, because there may be copper close to them. The platform is sized for a 56 x 31 x 14 mm battery.
 
 ### Check the Sensor Gaps
-Any version of the battery platform works for this, because its edges haven't moved. Fit it, then measure level with the platform, near the top of each sensor:
+You only need this if you build another robot, or if the springs don't press on the sensors. Any version of the battery platform works for this, because its edges haven't moved. Fit it, then measure level with the platform, near the top of each sensor:
 
 | Gap | Should be about |
 | --- | --- |
 | Side edge of the platform's wide front part to the back of a side sensor | 8.0 to 8.9 mm |
 | Front edge of the platform to the back of the front sensor | 13.4 to 14.3 mm |
 
-On the current platform, measure from the flat deck, not from the springs. If a gap is outside its range, the springs need changing before you print.
+On the current platform, measure from the flat deck, not from the springs. If a gap is outside its range, the springs need changing.
 
 ### Assembly
 1. Screw the front skid under the board, with its lip over the front edge. Tighten it gently.
@@ -335,7 +335,6 @@ Known Issues
 - The maze solver hasn't been tested on a full maze yet.
 - The right encoder only has one working signal.
 - The wireless console only works on Windows.
-- The newest battery platform and motor mounts haven't been tried on the robot. See [Chassis](#chassis).
 
 Next Steps
 ----------
