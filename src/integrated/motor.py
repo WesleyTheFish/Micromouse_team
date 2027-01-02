@@ -23,22 +23,14 @@ class Motor:
         self.CLOCKWISE = (False, True)
         self.COUNTERCLOCKWISE = (True, False)
 
-    def move_forward(self, speed=65000):
-        if self.side == "right":
-            dir = self.CLOCKWISE
+    def set_power(self, power):
+        """Spins the wheel. Positive = forward, negative = backward, up to 65535."""
+        # The motors face opposite ways, so forward is clockwise on the right only
+        if (power > 0) == (self.side == "right"):
+            self.motor_a.value, self.motor_b.value = self.CLOCKWISE
         else:
-            dir = self.COUNTERCLOCKWISE
-        self.motor_a.value, self.motor_b.value = dir
-        self.enable_pin.duty_cycle = speed
-        # print(f"Motor moving forward with speed: {speed}")
-
-    def move_backward(self, speed=65000):
-        if self.side == "right":
-            dir = self.COUNTERCLOCKWISE
-        else:
-            dir = self.CLOCKWISE
-        self.motor_a.value, self.motor_b.value = dir
-        self.enable_pin.duty_cycle = speed
+            self.motor_a.value, self.motor_b.value = self.COUNTERCLOCKWISE
+        self.enable_pin.duty_cycle = abs(power)
 
     def stop(self):
         self.enable_pin.duty_cycle = 0

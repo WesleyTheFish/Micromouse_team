@@ -3,6 +3,12 @@ import time  # type: ignore
 import adafruit_bno055  # type: ignore
 
 
+def angle_difference(target, current):
+    """Degrees from current to target, the short way around the circle.
+    Positive = right, negative = left. From 350 to 10 is 20, not -340."""
+    return (target - current + 180) % 360 - 180
+
+
 class IMU:
     def __init__(self, i2c):
         self.i2c = i2c  # kept so code.py can free its pins, because the sensor hides it
@@ -24,7 +30,7 @@ class IMU:
             if (
                 heading is not None
                 and last is not None
-                and abs((heading - last + 180) % 360 - 180) < 1
+                and abs(angle_difference(heading, last)) < 1
             ):
                 return heading
             last = heading

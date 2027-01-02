@@ -11,7 +11,6 @@ import motor
 from pid import PID
 
 # --- Motor power/speed ---
-DEFAULT_POWER = 7000
 LEFT_EXTRA_POWER = 550  # the left motor is weaker, so it needs more to drive straight
 
 # --- Recording (for tuning the PIDs) ---
@@ -71,11 +70,6 @@ FRONT_FIX_MM = 40  # a wall this close to the planned stop just corrects the dis
 HEADING_FIX = 0.7  # how much of the error to fix after each drive, 1 = all of it
 HEADING_FIX_MM = 100  # only trust it after driving past side walls for this far
 
-# --- Drive geometry ---
-WHEEL_DIAMETER_MM = 31.0  # rolling diameter, from three 17 inch rolls
-COUNTS_PER_WHEEL_REV = 905  # left encoder, measured by hand-turning the wheel
-MM_PER_COUNT = (math.pi * WHEEL_DIAMETER_MM) / COUNTS_PER_WHEEL_REV
-
 # --- Walls Distances ---
 WALL_SEEN_CM = 9  # closer than this counts as a wall of the cell the mouse is in
 
@@ -121,15 +115,12 @@ class Assembly:
 
         self.rows = []  # what the PIDs did during this move, see record()
 
-    def move_forward(self, speed=DEFAULT_POWER, steer=0):
-        """Positive steer curves right, negative curves left."""
-        self.motor_right.move_forward(speed - steer)
-        self.motor_left.move_forward(speed + LEFT_EXTRA_POWER + steer)
-
-    def move_backward(self, speed=DEFAULT_POWER, steer=0):
-        """Same steer direction as move_forward, so the wheels swap: + and - trade places."""
-        self.motor_right.move_backward(speed + steer)
-        self.motor_left.move_backward(speed + LEFT_EXTRA_POWER - steer)
+    def drive(self, power, steer=0):
+        """Runs both motors. Positive power drives forward, negative backward.
+        Positive steer turns right, negative left."""
+        left_extra = LEFT_EXTRA_POWER if power > 0 else -LEFT_EXTRA_POWER
+        self.motor_right.set_power(power - steer)
+        self.motor_left.set_power(power + left_extra + steer)
 
     def stop_motors(self):
         self.motor_right.stop()
@@ -204,7 +195,7 @@ class Assembly:
                 if last_error is None:
                     turn_rate = 0
                 else:
-                    turn_rate = ((last_error - error + 180) % 360 - 180) / dt
+                    turn_rate = imu.angle_difference(last_error, error) / dt
                 last_error = error
                 last_time = now
                 self.record(error, turn_rate, pid.i_power, output)
@@ -219,12 +210,10 @@ class Assembly:
 
                 output = pid.update(error, turn_rate, dt)
                 power = int(min(TURN_MAX, PID_BASE + abs(output)))
-                if output > 0:  # turn right
-                    self.motor_right.move_backward(power)
-                    self.motor_left.move_forward(power)
-                else:  # turn left
-                    self.motor_right.move_forward(power)
-                    self.motor_left.move_backward(power)
+                if output <= 0:
+                    power = -power  # turn left
+                self.motor_right.set_power(-power)
+                self.motor_left.set_power(power)
             return False  # ran out of time
         finally:
             self.stop_motors()
@@ -235,7 +224,7 @@ class Assembly:
         current = self.imu.getHeading()  # read the IMU
         if current is None:  # the IMU sometimes misses a reading
             return None
-        return (heading - current + 180) % 360 - 180
+        return imu.angle_difference(heading, current)
 
     def off_center(self):
         """How many cm the mouse is from the middle. Positive = too far left."""
@@ -304,7 +293,7 @@ class Assembly:
                 now = time.monotonic()
 
                 # Only count the part of the driving that goes along the corridor
-                wheel_mm = self.left_encoder.position * MM_PER_COUNT
+                wheel_mm = self.left_encoder.distance_mm
                 moved_right += (wheel_mm - last_wheel_mm) * math.sin(
                     math.radians(angle)
                 )
@@ -394,11 +383,11 @@ class Assembly:
                 output = drive_pid.update(error, velocity, dt)
                 power = int(min(DRIVE_MAX, DRIVE_BASE + abs(output)))
                 if output > 0:
-                    self.move_forward(power, steer)
+                    self.drive(power, steer)
                 elif error > 0:  # too fast, so roll. Reversing here makes it jitter
                     self.stop_motors()
                 else:  # it went too far, so back up
-                    self.move_backward(power, steer)
+                    self.drive(-power, steer)
             return False  # ran out of time
         finally:
             self.stop_motors()

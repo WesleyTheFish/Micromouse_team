@@ -53,7 +53,7 @@ Folders
 
 3) src/integrated/
 	 - Purpose: The maze solver and the robot code together. This is what the mouse runs in the maze.
-	 - Copies of `src/pico`: `encoder.py` and `motor.py` are the same. `assembly.py`, `distance_sensor.py` and `imu.py` have more in them here. A fix in one folder needs copying to the other.
+	 - Copies of `src/pico`: the files for each part started as copies, but the ones here do more. If you fix something in one folder, check whether the other needs it too.
 	 - Other modules:
 		 - `assembly.py` — the whole robot: driving, turning and looking for walls. The PID tuning numbers are at the top. See [PID Tuning](#pid-tuning).
 		 - `pid.py` — the PID math. Turning, driving and steering all use it.
@@ -194,18 +194,19 @@ Three VL53L4CX sensors, which measure distance with light: `front_distance`, `le
 - They are in short mode, which reaches about 136 cm.
 
 ### DC Motors
-Two motors, driven through an L293D motor driver. Speed is a power from 0 to 65535.
-- `robot.motor_left.move_forward(speed)` and `move_backward(speed)` run one motor.
+Two motors, driven through an L293D motor driver. Power goes up to 65535.
+- `robot.motor_left.set_power(power)` runs one motor. Positive is forward and negative is backward.
 - `robot.motor_left.stop()` stops it.
-- `robot.move_forward(speed)` and `robot.move_backward(speed)` run both. The left motor is weaker, so it always gets 550 more power (`LEFT_EXTRA_POWER` in `assembly.py`).
-- At the `READY` prompt the motors stop as soon as a command ends. To see one move, keep the command running: `robot.move_forward(7000); time.sleep(1)`.
+- `robot.drive(power, steer)` runs both. Positive steer turns right, and you can leave it out to drive straight. The left motor is weaker, so it always gets 550 more power (`LEFT_EXTRA_POWER` in `assembly.py`).
+- At the `READY` prompt the motors stop as soon as a command ends. To see one move, keep the command running: `robot.drive(7000); time.sleep(1)`.
 - The same power is weaker on a low battery, so test with a charged one.
 
 ### Encoders
 They count how far a wheel has turned. **Use the left one.** The right one only has one working signal.
 - `robot.left_encoder.position` is the count since the last reset. It goes up when driving forward.
-- `robot.left_encoder.reset()` sets it back to 0.
-- One wheel turn is 905 counts, and the wheel is 31.0 mm across. `MM_PER_COUNT` in `assembly.py` turns counts into mm.
+- `robot.left_encoder.distance_mm` is the same in mm.
+- `robot.left_encoder.reset()` sets both back to 0.
+- One wheel turn is 905 counts, and the wheel is 31.0 mm across. `MM_PER_COUNT` in `encoder.py` turns counts into mm.
 
 PID Tuning
 ----------

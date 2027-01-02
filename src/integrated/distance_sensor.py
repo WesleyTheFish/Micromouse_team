@@ -17,6 +17,15 @@ class DistanceSensor:
         self.sensor.start_ranging()
         self.latest = NO_WALL  # newest distance in cm
 
+    def _read(self):
+        """Returns (status, distance in cm), or None if no measurement is ready."""
+        if not self.sensor.data_ready:
+            return None
+        status = self.sensor.range_status & 0x1F
+        distance = max(0, self.sensor.distance - self.offset_cm)
+        self.sensor.clear_interrupt()
+        return status, distance
+
     def get_new(self):
         """Returns each measurement only once. The sensor finishes one about every 50 ms.
 
@@ -24,11 +33,10 @@ class DistanceSensor:
         or None if the sensor hasn't finished a new measurement since the last call.
         Use this when an old measurement would give a wrong answer, like for the wall
         ahead, which gets closer as the mouse drives."""
-        if not self.sensor.data_ready:
+        reading = self._read()
+        if reading is None:
             return None
-        status = self.sensor.range_status & 0x1F
-        distance = max(0, self.sensor.distance - self.offset_cm)
-        self.sensor.clear_interrupt()
+        status, distance = reading
         return distance if status in GOOD_STATUS else NO_WALL
 
     def get_latest(self):
@@ -52,11 +60,10 @@ class DistanceSensor:
         skip = 2
         start = time.monotonic()
         while time.monotonic() - start < timeout:
-            if not self.sensor.data_ready:
+            reading = self._read()
+            if reading is None:
                 continue
-            status = self.sensor.range_status & 0x1F
-            distance = max(0, self.sensor.distance - self.offset_cm)
-            self.sensor.clear_interrupt()
+            status, distance = reading
             if skip > 0:
                 skip -= 1
                 continue
